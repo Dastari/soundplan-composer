@@ -35,10 +35,15 @@ test('renders a WAV and an MP3 of the notes', async ({ studio: page }) => {
 })
 
 test('renders one file per part', async ({ studio: page }) => {
+  // Four bars show the same thing as twenty, and a small machine renders them in time.
+  const bars = page.getByRole('textbox', { name: 'Song length in bars' })
+  await bars.fill('4')
+  await bars.press('Enter')
   await menu(page, 'File', /^Export/)
   await page.getByRole('radio', { name: 'Stems' }).or(page.getByRole('button', { name: 'Stems' })).first().click()
   await pick(page, 'Format', 'Ogg Vorbis')
   const { name, bytes } = await save(page, 'Render')
+  await expect(page.getByRole('dialog')).toContainText('0:16.')
   expect(name).toBe('last-orange-stems.zip')
   expect(Object.keys(unzipSync(bytes))).toEqual(['01-grand-1.ogg', '02-cellos-2.ogg', '03-grand-3.ogg', '04-harp-4.ogg', '05-violas-5.ogg'])
 })

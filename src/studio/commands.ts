@@ -2,7 +2,7 @@
 import { repeatClip, splitClip, type Clip as AudioClip } from '~/model/clips'
 import { toast } from 'glass-ux/toast'
 import type { RowEffects, SongChannel, SongSource } from 'soundplan'
-import { deleteBars, insertBars } from '~/model/bars'
+import { deleteBars, insertBars, resizeSong } from '~/model/bars'
 import { kitOf } from '~/model/kit'
 import {
   barAt, barStart, blockAt, blocksOf, channelLabel, clamp, ensureBlock, firstFrom, freshPattern, joinBlocks, makeUnique,
@@ -443,12 +443,7 @@ export function deleteBarsHere() {
 export const setBars = (bars: number) =>
   editSong(
     'Change song length',
-    (song) => {
-      song.loopBars = Math.max(1, Math.round(bars))
-      if (song.sections) song.sections = song.sections.filter((s) => s.entry < song.loopBars).map((s) => ({ ...s, exit: Math.min(s.exit, song.loopBars) }))
-      const { lengthSteps } = timingOf(song as SongSource)
-      for (const layer of song.recording ?? []) layer.clips = layer.clips.filter((c) => c.step < lengthSteps)
-    },
+    (song) => resizeSong(song, Math.max(1, Math.round(bars))),
     'bars',
   )
 export const loopBlock = () => {

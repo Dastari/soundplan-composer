@@ -1,6 +1,6 @@
 // Insert and remove whole bars across every part of a score.
 import type { SongSource } from 'soundplan'
-import { barStart, blockAt, splitBlock, timingOf, type SongDraft } from './song'
+import { barStart, blockAt, round, splitBlock, timingOf, type SongDraft } from './song'
 
 type Point = [number, ...unknown[]]
 
@@ -96,4 +96,43 @@ export function deleteBars(song: SongDraft, from: number, to: number) {
   }
   song.loopBars -= count
   return true
+}
+
+/** Give the song a new length. Notes past the end stay for later. Everything Soundplan refuses there goes, and a ramp that is cut ends at the value it had reached. */
+export function resizeSong(song: SongDraft, bars: number) {
+  if (bars < song.loopBars) {
+    const { barSteps, secondsAt } = timingOf(song as SongSource)
+    const end = barSteps[bars]!
+    if (song.tempo) {
+      const next = song.tempo.find((p) => p[0] >= end)
+      song.tempo = song.tempo.filter((p) => p[0] < end)
+      const [step, bpm] = song.tempo.at(-1) ?? [0, song.bpm]
+      if (next?.[2] && step < end - 1) song.tempo.push([end - 1, round(bpm + ((next[1] - bpm) * (end - 1 - step)) / (next[0] - step)), 'linear'])
+    }
+    if (song.intensity) song.intensity = song.intensity.filter((p) => p[0] < end)
+    if (song.pedal) song.pedal = song.pedal.filter((p) => p[0] <= end)
+    for (const { automation } of [...song.channels, ...(song.recording ?? [])])
+      for (const [name, list] of Object.entries(automation ?? {})) {
+        const next = list.find((p) => p[0] > end)
+        const kept = list.filter((p) => p[0] <= end)
+        const last = kept.at(-1)
+        if (next && (!last || last[0] < end)) {
+          const [from, value] = last ?? next
+          const part = last ? (secondsAt(end) - secondsAt(from)) / (secondsAt(next[0]) - secondsAt(from)) : 0
+          kept.push([end, round(value + (next[1] - value) * part, 4)])
+        }
+        automation![name] = kept
+      }
+    if (song.meter) song.meter = song.meter.filter((m) => m[0] < bars)
+    for (const layer of song.recording ?? []) layer.clips = layer.clips.filter((c) => c.step < end)
+    if (song.sections)
+      song.sections = song.sections
+        .filter((s) => s.entry < bars)
+        .map((s) => ({ ...s, exit: Math.min(s.exit, bars), ...(s.hold === undefined ? {} : { hold: Math.min(s.hold, Math.min(s.exit, bars) - 1) }) }))
+    if (song.markers) {
+      song.markers.entryBar = Math.min(song.markers.entryBar, bars - 1)
+      if (song.markers.closingStep !== undefined) song.markers.closingStep = Math.min(song.markers.closingStep, end)
+    }
+  }
+  song.loopBars = bars
 }
