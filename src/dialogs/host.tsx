@@ -1,0 +1,40 @@
+import { AppearanceSettings } from 'glass-ux/appearance-settings'
+import { Button } from 'glass-ux/button'
+import { Dialog } from 'glass-ux/dialog'
+import { ShortcutHelpDialog } from 'glass-ux/keymap'
+import { showDialog, useUi } from '~/studio/ui-state'
+import { AboutDialog } from './about'
+import { CodeDialog } from './code'
+import { EncounterDialog } from './encounter'
+import { ExportDialog } from './export'
+import { HistoryDialog } from './history'
+import { SongDialog } from './song'
+
+export function DialogHost() {
+  const dialog = useUi((s) => s.dialog)
+  const close = () => showDialog(null)
+  return (
+    <>
+      <Dialog.Root open={dialog !== null && dialog !== 'shortcuts'} onOpenChange={(open) => !open && close()}>
+        {dialog === 'export' && <ExportDialog />}
+        {dialog === 'song' && <SongDialog />}
+        {dialog === 'encounter' && <EncounterDialog onClose={close} />}
+        {dialog === 'code' && <CodeDialog />}
+        {dialog === 'history' && <HistoryDialog />}
+        {dialog === 'about' && <AboutDialog />}
+        {dialog === 'appearance' && (
+          <Dialog.Popup size="md">
+            <Dialog.Header title="Appearance" />
+            <Dialog.Body>
+              <AppearanceSettings sections={['theme', 'colours', 'size', 'shape', 'fonts']} locked="hide" flat="hide" />
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Dialog.Close render={<Button variant="primary">Done</Button>} />
+            </Dialog.Footer>
+          </Dialog.Popup>
+        )}
+      </Dialog.Root>
+      <ShortcutHelpDialog rebind open={dialog === 'shortcuts'} onOpenChange={(open) => !open && close()} />
+    </>
+  )
+}

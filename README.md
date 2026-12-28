@@ -1,0 +1,67 @@
+# Soundplan Composer
+
+A studio in the browser for writing [Soundplan](https://github.com/Dastari/soundplan) music. It ships with every Soundplan sample, a drum kit and 68 songs to open and take apart.
+
+![The compose workspace](docs/compose.png)
+
+## Run it
+
+You need Node 22.12 or later and pnpm.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+For a server:
+
+```sh
+pnpm build
+PORT=3000 HOST=0.0.0.0 pnpm start
+```
+
+The server only sends files. Projects and imported audio stay in the browser's own storage. MIDI keyboards need HTTPS or localhost, because browsers only allow Web MIDI there.
+
+## What it does
+
+| Workspace | For |
+| --- | --- |
+| Compose | The arrangement, with the tracker, piano roll, sheet music, keyboard, drum kit and automation under it |
+| Record | Playing a piano or a drum kit into the song, with a metronome, count-in, overdub and quantise |
+| Score | Sheet music and guitar tab of one part or the whole song |
+| Mix | Channel strips, inserts, sends, buses, spectrum and phase |
+| Sound design | Sample zones, loops and envelopes, and the synth |
+| Perform | Intensity, sections, transitions, stingers and calls from the game |
+
+**Keyboard and drums.** Each piano key shows its note and the computer key that plays it. <kbd>Z</kbd> to <kbd>/</kbd> play the lower octaves, <kbd>Q</kbd> to <kbd>P</kbd> the upper ones, and <kbd>`</kbd> is the sustain pedal. The same keys play the pads when the channel is a drum kit. MIDI keyboards work as well: notes, sustain, the modulation wheel for intensity, and the level and pan controllers.
+
+**Sheet music and tab.** Staves, clefs and key signatures are chosen from the sound and its notes, and can be changed. Guitar and bass parts get tab in 18 tunings, with a capo. Notes can be picked, moved and deleted on the page. It prints, and it saves MusicXML and text tab.
+
+**In and out.** It opens Soundplan scores and bundles, MIDI files and audio. It writes WAV, MP3, Ogg, stems, MIDI, MusicXML, and a bundle with the score, its instruments and only the samples it needs. **File → Use in a game** shows the code that plays it.
+
+<kbd>Ctrl</kbd>+<kbd>K</kbd> finds any command. **Help → Keyboard shortcuts** lists the keys.
+
+![Guitar tab](docs/score.png)
+
+## Work on it
+
+```sh
+pnpm typecheck
+pnpm test                                    # model and audio, in Node
+pnpm build && pnpm browser                   # the studio, in Chromium
+STUDIO_URL=http://localhost:3000/ pnpm browser   # against a server that is already running
+```
+
+| Folder | Holds |
+| --- | --- |
+| `src/model` | Songs, edits, notation, import and export. No browser interface |
+| `src/audio` | The engine around Soundplan's player and note deck |
+| `src/studio` | State, commands, menus and workspaces |
+| `src/panels`, `src/dialogs`, `src/ui` | The interface, on [glass-ux](https://github.com/Dastari/glass-ux) in flat mode |
+| `public/bank`, `public/demos` | Samples and songs |
+
+`pnpm import-content` rebuilds the samples and demos from checkouts of the source projects. See the head of `scripts/import-content.mjs`.
+
+## Rights
+
+The code is [MIT](LICENSE). [docs/rights.md](docs/rights.md) covers the samples, recordings, fonts and encoders.

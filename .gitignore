@@ -1,0 +1,10 @@
+node_modules/
+.output/
+dist/
+.tanstack/
+.vinxi/
+test-results/
+playwright-report/
+*.log
+*.wav
+.DS_Store

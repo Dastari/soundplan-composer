@@ -1,0 +1,145 @@
+/* Sheet music and tabs, on screen and on paper */
+@layer components {
+  .score {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 0.75rem;
+    background: var(--well);
+    color: var(--fg);
+    overflow: hidden auto;
+    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-width: thin;
+    touch-action: pan-y;
+  }
+  .score:focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: -2px;
+  }
+  .score-sheet {
+    position: relative;
+  }
+  .score-sheet .score-line {
+    position: absolute;
+    left: 0;
+  }
+  .score-line svg {
+    display: block;
+    overflow: visible;
+  }
+  .score-line svg,
+  .score-line .vf-stem {
+    stroke: currentColor;
+  }
+  .score-line svg text {
+    stroke: none;
+  }
+  /* The numbers of a tab break its lines. */
+  .score-line .vf-tabnote > rect {
+    fill: var(--score-ground, var(--well));
+  }
+  .score-line .vf-stavenote > path {
+    stroke: color-mix(in oklab, currentColor 55%, transparent);
+  }
+  .score-line .vf-stave path {
+    stroke: color-mix(in oklab, currentColor 38%, transparent);
+  }
+  .score-line [data-note] {
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .score-line rect[opacity='0'] {
+    pointer-events: none;
+  }
+  .score-line :is([data-sounding], [data-chosen]) {
+    color: var(--accent-text);
+  }
+  .score-line [data-chosen] {
+    filter: drop-shadow(0 0 1.5px var(--accent));
+  }
+  .score-head {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0.65;
+    pointer-events: none;
+    visibility: hidden;
+  }
+  .score-line .score-bar {
+    fill: var(--fg-muted);
+    font: 500 10px var(--font-sans);
+  }
+  .score-section {
+    fill: currentColor;
+    font: 700 13px var(--font-sans);
+  }
+  .score-tempo {
+    fill: currentColor;
+    font: 600 12px var(--font-sans);
+  }
+  .score-name {
+    fill: currentColor;
+    font: 600 12px var(--font-sans);
+    text-anchor: end;
+  }
+  .score-dynamic {
+    fill: currentColor;
+    font: 24px Bravura;
+  }
+  .staff-settings {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: 0.625rem;
+    border-left: 3px solid var(--part);
+  }
+  .staff-settings > .fa-control {
+    flex: none;
+    width: 7rem;
+  }
+  .score-paper {
+    --score-ground: white;
+    position: fixed;
+    top: 0;
+    left: -9999px;
+    width: 186mm;
+    background: white;
+    color: black;
+  }
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body:has(> .score-paper) {
+    height: auto !important;
+    overflow: visible !important;
+    background: white;
+  }
+  body:has(> .score-paper) > :not(.score-paper) {
+    display: none !important;
+  }
+  .score-paper {
+    position: static;
+  }
+  .score-paper header {
+    margin-bottom: 6mm;
+    text-align: center;
+  }
+  .score-paper h1 {
+    font: 700 22px var(--font-sans);
+  }
+  .score-paper p {
+    font: 13px var(--font-sans);
+  }
+  .score-paper .score-line {
+    margin-bottom: 3mm;
+    break-inside: avoid;
+  }
+  .score-paper .score-bar {
+    fill: #444;
+  }
+}

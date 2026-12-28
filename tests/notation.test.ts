@@ -1,0 +1,197 @@
+// What the song plays, written down as a musician would read it.
+import { readdirSync, readFileSync } from 'node:fs'
+import type { SongSource } from 'soundplan'
+import { describe, expect, it } from 'vitest'
+import { fingering, tuningOf } from '../src/model/frets'
+import { writeMusicXml, writeTextTab } from '../src/model/musicxml'
+import { barsOf, barTicks, guessSignature, partScore, signatureOf, spell, type StaffChoice, type VoiceBar } from '../src/model/notation'
+import { blankSong, placedNotes } from '../src/model/song'
+
+type Row = [step: number, note: string, length: number, velocity?: number, fx?: object]
+/** Twelve steps to a beat unless told otherwise. */
+const song = (rows: Row[], options: { bars?: number; per?: number; more?: object; sample?: string } = {}) => {
+  const { bars = 1, per = 12, more = {}, sample = 'flute' } = options
+  const beats = (more as { beatsPerBar?: number }).beatsPerBar ?? 4
+  return {
+    ...blankSong(),
+    ...{ stepsPerBeat: per, loopBars: bars, ...more },
+    patterns: { a: { steps: bars * beats * per, notes: rows } },
+    channels: [{ sample, patch: 'flute', vol: 1, pan: 0, patterns: ['a'] }],
+  } as unknown as SongSource
+}
+const score = (s: SongSource, choice: StaffChoice = {}, signature = 0) => partScore({ song: s, instruments: {} }, 0, { signature, choice })
+const show = (voice: VoiceBar) =>
+  voice.events
+    .map((e) => (e.whole ? 'bar rest' : `${e.value}${'.'.repeat(e.dots)}${e.tuplet === undefined ? '' : '³'}${e.heads.length ? ' ' + e.heads.map((h) => `${h.from ? '~' : ''}${h.letter}${h.sign ?? ''}${h.octave}`).join('+') : ' r'}`))
+    .join(', ')
+const line = (rows: Row[], options?: Parameters<typeof song>[1], choice?: StaffChoice, bar = 0) => score(song(rows, options), choice).bars[bar]![0]!.voices.map(show)
+
+describe('rhythm', () => {
+  it.each<[string, Row[], string]>([
+    ['plain values', [[0, 'C5', 12], [12, 'D5', 6], [18, 'E5', 6], [24, 'F5', 24]], 'q C5, 8 D5, 8 E5, h F5'],
+    ['dots and sixteenths', [[0, 'C5', 9], [9, 'D5', 3], [12, 'E5', 36]], '8. C5, 16 D5, h. E5'],
+    ['a syncopation inside half a bar', [[0, 'C5', 6], [6, 'D5', 12], [18, 'E5', 6]], '8 C5, q D5, 8 E5, h r'],
+    ['a tie across the middle of the bar', [[0, 'C5', 18], [18, 'D5', 12], [30, 'E5', 18]], 'q. C5, 8 D5, 8 ~D5, q. E5'],
+    ['triplets', [[0, 'C5', 4], [4, 'D5', 4], [8, 'E5', 4], [12, 'F5', 36]], '8³ C5, 8³ D5, 8³ E5, h. F5'],
+    ['a long and a short triplet', [[0, 'C5', 8], [8, 'D5', 4], [12, 'E5', 36]], 'q³ C5, 8³ D5, h. E5'],
+    ['quarter triplets', [[0, 'C5', 8], [8, 'D5', 8], [16, 'E5', 8], [24, 'F5', 24]], 'q³ C5, q³ D5, q³ E5, h F5'],
+    ['rests on the beat', [[12, 'C5', 12]], 'q r, q C5, h r'],
+    ['short gaps as phrasing', [[0, 'C5', 10], [12, 'D5', 11], [24, 'E5', 22]], 'q C5, q D5, h E5'],
+    ['a chord', [[0, 'C5', 48], [0, 'E5', 48], [0, 'G5', 48]], 'w G5+E5+C5'],
+    ['nothing', [], 'bar rest'],
+  ])('%s', (_, rows, want) => expect(line(rows)).toEqual([want]))
+
+  it('reads a loose performance on the nearest beat', () => {
+    const rows: Row[] = [[1, 'C5', 40], [50, 'D5', 40], [97, 'E5', 20], [119, 'F5', 22], [146, 'G5', 44]]
+    expect(line(rows, { per: 48 })).toEqual(['q C5, q D5, 8 E5, 8 F5, q G5'])
+  })
+  it('groups 6/8 in threes', () => {
+    const rows: Row[] = [[0, 'C5', 6], [6, 'D5', 6], [12, 'E5', 6], [18, 'F5', 18]]
+    expect(line(rows, { more: { meter: [[0, 6, 8]] } })).toEqual(['8 C5, 8 D5, 8 E5, q. F5'])
+  })
+  it('ties a note over the bar line', () => {
+    const s = song([[36, 'C5', 24]], { bars: 2 })
+    const part = score(s)
+    expect(part.bars.map((b) => show(b[0]!.voices[0]!))).toEqual(['h r, q r, q C5', 'q ~C5, q r, h r'])
+    expect(part.bars[0]![0]!.voices[0]!.events.at(-1)!.heads[0]!.to).toBe(true)
+  })
+  it('puts grace notes in front of the note they lean on', () => {
+    const part = score(song([[10, 'B4', 2, 0.6, { grace: 1 }], [12, 'C5', 12]]))
+    expect(part.bars[0]![0]!.voices[0]!.events[1]!.grace.map((h) => h.letter)).toEqual(['B'])
+  })
+})
+
+describe('voices', () => {
+  it('keeps a bass note under a moving tune', () => {
+    expect(line([[0, 'C5', 12], [12, 'D5', 12], [24, 'E5', 12], [36, 'F5', 12], [0, 'C4', 48]])).toEqual(['q C5, q D5, q E5, q F5', 'w C4'])
+  })
+  it('writes a ringing arpeggio in one voice', () => {
+    const rows: Row[] = [[0, 'C5', 48], [6, 'E5', 42], [12, 'G5', 36], [18, 'C6', 30]]
+    expect(line(rows)[0]).toContain('E5')
+    expect(line(rows).length).toBeLessThanOrEqual(2)
+  })
+  it('divides a piano between two staves', () => {
+    const part = score(song([[0, 'C5', 48], [0, 'E5', 48], [0, 'C3', 48], [0, 'G3', 48]], { sample: 'grand' }))
+    expect(part.staves.map((s) => s.clef)).toEqual(['treble', 'bass'])
+    expect(part.bars[0]!.map((s) => show(s.voices[0]!))).toEqual(['w E5+C5', 'w G3+C3'])
+  })
+  it('gives the feet of a drum kit their own voice', () => {
+    const rows: Row[] = [0, 6, 12, 18, 24, 30, 36, 42].map((step) => [step, 'F#2', 3])
+    rows.push([0, 'C2', 3], [24, 'C2', 3], [12, 'D2', 3], [36, 'D2', 3])
+    const part = partScore({ song: song(rows, { sample: 'drumKit' }), instruments: {} }, 0, { signature: 0, choice: {} })
+    expect(part.kind).toBe('drums')
+    expect(part.bars[0]![0]!.voices).toHaveLength(2)
+    expect(part.bars[0]![0]!.voices[1]!.events.filter((e) => e.heads.length)).toHaveLength(2)
+  })
+})
+
+describe('spelling', () => {
+  it.each([
+    [68, signatureOf(9, true), 'G1'], [68, signatureOf(3, false), 'A-1'], [70, signatureOf(5, false), 'B-1'], [66, signatureOf(7, false), 'F1'],
+    [61, signatureOf(2, true), 'C1'], [60, 0, 'C0'], [71, 0, 'B0'], [59, -6, 'C-1'],
+  ])('%i in %i sharps is %s', (midi, signature, want) => {
+    const { letter, alter } = spell(midi, signature)
+    expect(letter + alter).toBe(want)
+  })
+  it('keeps the octave of a C flat', () => expect(spell(59, -6).octave).toBe(4))
+  it('prints an accidental once in a bar, and takes it back', () => {
+    expect(line([[0, 'F#5', 12], [12, 'F#5', 12], [24, 'F5', 12], [36, 'F5', 12]])).toEqual(['q F#5, q F5, q Fn5, q F5'])
+  })
+  it('finds the key of a tune', () => {
+    const scale = ['D4', 'E4', 'F#4', 'G4', 'A4', 'B4', 'C#5', 'D5']
+    expect(guessSignature(song(scale.map((n, i) => [i * 6, n, 6])))).toBe(2)
+  })
+})
+
+describe('frets', () => {
+  const place = (rows: Row[], tuning = 'standard', capo = 0) => {
+    const notes = placedNotes(song(rows), 0)
+    const map = fingering(notes, tuningOf(tuning), capo, 12)
+    return notes.map((n) => map.get(n)).map((f) => (f ? `${f.string}:${f.fret}` : '-'))
+  }
+  it('holds an open E chord', () => {
+    const chord: Row[] = ['E2', 'B2', 'E3', 'G#3', 'B3', 'E4'].map((n) => [0, n, 48])
+    expect(place(chord)).toEqual(['1:0', '2:0', '3:1', '4:2', '5:2', '6:0'])
+  })
+  it('holds a barre chord in one position', () => {
+    const chord: Row[] = ['G2', 'D3', 'G3', 'B3', 'D4', 'G4'].map((n) => [0, n, 48])
+    expect(place(chord)).toEqual(['1:3', '2:3', '3:4', '4:5', '5:5', '6:3'])
+  })
+  it('counts from the capo', () => expect(place([[0, 'F#2', 12]], 'standard', 2)).toEqual(['6:0']))
+  it('leaves out what is below the lowest string', () => {
+    expect(place([[0, 'C2', 12]])).toEqual(['-'])
+    expect(place([[0, 'C2', 12]], 'dropC')).toEqual(['6:0'])
+  })
+  it('plays a riff the same way each time round, within reach of one hand', () => {
+    const riff = ['G#4', 'B4', 'C#5', 'B4', 'G#4', 'F#4']
+    const run = place([0, 1, 2].flatMap((round) => riff.map((n, i): Row => [(round * 6 + i) * 2, n, 2])))
+    expect(new Set([0, 1, 2].map((round) => run.slice(round * 6, round * 6 + 6).join())).size).toBe(1)
+    const frets = run.map((p) => Number(p.split(':')[1])).filter(Boolean)
+    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThanOrEqual(5)
+  })
+})
+
+describe('every demo', () => {
+  const ids = readdirSync('public/demos').filter((f) => f.endsWith('.json') && f !== 'index.json')
+  const demos = ids.map((f) => [f, (JSON.parse(readFileSync('public/demos/' + f, 'utf8')) as { song: SongSource }).song] as const).filter(([, s]) => s)
+  it('fills every bar of every voice exactly, with every note in it', () => {
+    let slowest = 0
+    for (const [file, s] of demos) {
+      const bars = barsOf(s)
+      const signature = guessSignature(s)
+      s.channels.forEach((_, c) => {
+        const from = performance.now()
+        const part = partScore({ song: s, instruments: {} }, c, { signature, choice: {} })
+        slowest = Math.max(slowest, performance.now() - from)
+        const written = new Set<string>()
+        const heads: [step: number, midi: number][] = []
+        part.bars.forEach((staves, b) => {
+          for (const stave of staves)
+            for (const voice of stave.voices) {
+              let at = 0
+              for (const e of voice.events) {
+                if (Math.abs(e.at - at) > 0.02) throw Error(`${file} channel ${c} bar ${b}: gap at ${at}`)
+                at += e.ticks
+                for (const h of [...e.heads, ...e.grace]) {
+                  written.add(h.key)
+                  heads.push([bars[b]!.start + (e.at / 48) * s.stepsPerBeat, h.midi])
+                }
+              }
+              if (Math.abs(at - barTicks(bars[b]!.metre)) > 0.02) throw Error(`${file} channel ${c} bar ${b}: ${at} of ${barTicks(bars[b]!.metre)}`)
+            }
+        })
+        const missing = placedNotes(s, c).filter((n) => n.start < bars.at(-1)!.end && !written.has(n.key) && !heads.some(([step, midi]) => midi === n.midi && Math.abs(step - n.start) <= s.stepsPerBeat / 3))
+        // Two notes of one pitch that land on one place of the grid are one note on paper.
+        expect(missing.length, `${file} channel ${c}`).toBe(0)
+      })
+    }
+    expect(slowest).toBeLessThan(4000)
+  }, 60_000)
+})
+
+describe('files', () => {
+  const guitar = song([[0, 'E2', 12], [12, 'G2', 12], [24, 'A2', 24], [48, 'E2', 48], [48, 'B2', 48], [48, 'E3', 48]], { bars: 2, sample: 'riff' })
+  const part = score(guitar, {}, 1)
+  it('writes MusicXML with a stave, a tab and its tuning', () => {
+    const xml = writeMusicXml({ title: 'Riff & <roll>', song: guitar }, [part], 1)
+    expect(xml).toContain('<work-title>Riff &amp; &lt;roll&gt;</work-title>')
+    expect(xml.match(/<measure /g)).toHaveLength(2)
+    expect(xml).toContain('<sign>TAB</sign>')
+    expect(xml.match(/<staff-tuning /g)).toHaveLength(6)
+    expect(xml).toContain('<string>6</string><fret>3</fret>')
+    // Every open tag is closed, in order.
+    const open: string[] = []
+    for (const [, close, tag, self] of xml.replace(/<[?!][^>]*>/g, '').matchAll(/<(\/?)([\w-]+)[^>]*?(\/?)>/g)) {
+      if (self) continue
+      if (close) expect(open.pop()).toBe(tag)
+      else open.push(tag!)
+    }
+    expect(open).toEqual([])
+  })
+  it('writes a text tab', () => {
+    expect(writeTextTab({ title: 'Riff', song: guitar }, part).split('\n').slice(0, 9)).toEqual([
+      'Riff', 'Riff, Standard', '', 'E|--------------------|----------|', 'B|--------------------|----------|', 'G|--------------------|----------|',
+      'D|--------------------|-2--------|', 'A|-----------0--------|-2--------|', 'E|-0----3-------------|-0--------|',
+    ])
+  })
+})

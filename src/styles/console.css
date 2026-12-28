@@ -1,0 +1,90 @@
+/* The Console palette, and the colours glass-ux has no token for. Both modes. */
+@layer base {
+  [data-palette='console'] {
+    --accent-h: 48;
+    --accent-c: 0.175;
+    --accent-l: 0.58;
+    --accent-2-h: 70;
+    --accent-fg-l: 0.99;
+    --neutral-h: 260;
+    --neutral-c: 0.004;
+    --ambient-1-h: 48;
+    --ambient-2-h: 220;
+    --ambient-3-h: 280;
+    --chart-h: 235;
+    --canvas-flat-light: oklch(0.915 0.002 260);
+    --canvas-flat-dark: oklch(0.155 0.004 260);
+  }
+  @scope ([data-mode='dark']) {
+    :scope:is([data-palette='console']),
+    [data-palette='console'] {
+      --accent-l: 0.745;
+      --accent-c: 0.165;
+      --accent-fg-l: 0.19;
+      --accent-text: oklch(0.8 0.14 var(--accent-h));
+    }
+  }
+
+  :root {
+    /* One hue per part, ordered so that neighbours differ. */
+    --part-l: 0.63;
+    --part-c: 0.145;
+    --part-1: oklch(var(--part-l) var(--part-c) 235);
+    --part-2: oklch(calc(var(--part-l) + 0.05) var(--part-c) 65);
+    --part-3: oklch(var(--part-l) var(--part-c) 155);
+    --part-4: oklch(var(--part-l) var(--part-c) 340);
+    --part-5: oklch(calc(var(--part-l) + 0.07) var(--part-c) 100);
+    --part-6: oklch(var(--part-l) var(--part-c) 285);
+    --part-7: oklch(calc(var(--part-l) + 0.02) var(--part-c) 190);
+    --part-8: oklch(var(--part-l) var(--part-c) 25);
+    --part-9: oklch(calc(var(--part-l) + 0.04) var(--part-c) 130);
+    --part-10: oklch(var(--part-l) var(--part-c) 312);
+    --part-11: oklch(var(--part-l) var(--part-c) 260);
+    --part-12: oklch(calc(var(--part-l) + 0.03) var(--part-c) 45);
+    --part-ink: oklch(0.17 0.01 260);
+    /* A part's colour as text is no lighter than this. */
+    --part-text-l: 0.47;
+    /* Where notes, clips and curves are drawn. Deeper than the panel round it. */
+    --well: oklch(0.975 0.001 260);
+    --well-line: oklch(0 0 0 / 0.07);
+    --meter-low: oklch(0.66 0.17 150);
+    --meter-mid: oklch(0.79 0.16 92);
+    --meter-high: oklch(0.62 0.22 27);
+    --display: oklch(0.875 0.004 240);
+    --display-ink: var(--fg);
+    --cap: linear-gradient(oklch(1 0 0), oklch(0.88 0.002 260));
+    --cap-edge: oklch(0 0 0 / 0.28);
+    --solo: oklch(0.72 0.15 225);
+    --solo-ink: oklch(0.2 0.05 225);
+    /* Piano keys stay ivory and black in both modes. */
+    --key-white: oklch(0.99 0.002 90);
+    --key-black: oklch(0.24 0.004 260);
+    --key-ink: oklch(0.45 0.006 260);
+    --key-bed: oklch(0.56 0.004 260);
+  }
+  :root[data-mode='dark'] {
+    --part-l: 0.72;
+    --part-c: 0.135;
+    --part-text-l: 1;
+    --well: oklch(0.142 0.004 260);
+    --well-line: oklch(1 0 0 / 0.055);
+    --meter-low: oklch(0.76 0.18 148);
+    --meter-mid: oklch(0.85 0.17 95);
+    --meter-high: oklch(0.66 0.23 27);
+    --display: oklch(0.12 0.004 260);
+    --display-ink: oklch(0.83 0.12 215);
+    --cap: linear-gradient(oklch(0.5 0.004 260), oklch(0.34 0.004 260));
+    --cap-edge: oklch(0 0 0 / 0.65);
+    --key-white: oklch(0.83 0.004 90);
+    --key-black: oklch(0.2 0.004 260);
+    --key-ink: oklch(0.37 0.006 260);
+    --key-bed: oklch(0.1 0.004 260);
+  }
+
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}

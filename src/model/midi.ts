@@ -1,0 +1,279 @@
+// Standard MIDI files, in and out.
+import type { SongChannel, SongSource } from 'soundplan'
+import { DRUM_KIT } from './kit'
+import { clamp, compile, midiName, packNote, round, slug, timingOf } from './song'
+
+class Reader {
+  at = 0
+  constructor(private readonly view: DataView) {}
+  get left() {
+    return this.view.byteLength - this.at
+  }
+  byte() {
+    return this.view.getUint8(this.at++)
+  }
+  word() {
+    this.at += 2
+    return this.view.getUint16(this.at - 2)
+  }
+  long() {
+    this.at += 4
+    return this.view.getUint32(this.at - 4)
+  }
+  text(length: number) {
+    let out = ''
+    for (let i = 0; i < length; i++) out += String.fromCharCode(this.byte())
+    return out
+  }
+  variable() {
+    let value = 0
+    for (let i = 0; i < 4; i++) {
+      const b = this.byte()
+      value = (value << 7) | (b & 0x7f)
+      if (!(b & 0x80)) break
+    }
+    return value
+  }
+}
+
+interface MidiNote {
+  tick: number
+  end: number
+  midi: number
+  velocity: number
+}
+interface MidiPart {
+  name: string
+  channel: number
+  program: number
+  notes: MidiNote[]
+}
+
+/** The bundled instrument closest to a General MIDI program. */
+function soundFor(part: MidiPart): Pick<SongChannel, 'sample' | 'patch'> {
+  const p = part.program
+  if (part.channel === 9) return { sample: DRUM_KIT, patch: 'pluck' } // The kit has the same keys.
+  if (p < 8) return { sample: 'grand', patch: 'pluck' }
+  if (p < 24) return { patch: 'fm' }
+  if (p === 24 || p === 25) return { sample: 'fingerNylon', patch: 'pluck' }
+  if (p === 28) return { sample: 'palmMute', patch: 'pluck' }
+  if (p < 32) return { sample: 'riff', patch: 'pluck' }
+  if (p < 40) return { patch: 'subtractive' }
+  if (p === 41) return { sample: 'violas', patch: 'strings' }
+  if (p === 42) return { sample: 'cellos', patch: 'strings' }
+  if (p === 43) return { sample: 'basses', patch: 'strings' }
+  if (p === 45) return { sample: 'spiccato', patch: 'strings' }
+  if (p === 46) return { sample: 'harp', patch: 'pluck' }
+  if (p === 47) return { sample: 'timpani', patch: 'pluck' }
+  if (p < 52) return { sample: 'violins', patch: 'strings' }
+  if (p < 56) return { patch: 'wavetable' }
+  if (p < 72) return { sample: 'horn', patch: 'strings' }
+  if (p < 80) return { sample: 'flute', patch: 'flute' }
+  return { patch: p < 88 ? 'subtractive' : 'wavetable' }
+}
+export interface MidiOptions {
+  stepsPerBeat?: number
+}
+export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions = {}): SongSource {
+  const { stepsPerBeat = 24 } = options
+  const file = new Reader(new DataView(bytes))
+  if (file.left < 14 || file.text(4) !== 'MThd') throw Error('This is not a MIDI file')
+  const header = file.long()
+  file.word()
+  const tracks = file.word()
+  const division = file.word()
+  if (division & 0x8000) throw Error('MIDI files timed in SMPTE frames are not supported')
+  file.at = 8 + header
+  const tempos: { tick: number; bpm: number }[] = []
+  const meters: { tick: number; beats: number; unit: number }[] = []
+  const parts: MidiPart[] = []
+  for (let t = 0; t < tracks && file.left >= 8; t++) {
+    const kind = file.text(4)
+    const end = file.long() + file.at
+    if (kind !== 'MTrk') {
+      file.at = end
+      continue
+    }
+    let tick = 0
+    let status = 0
+    let label = ''
+    const mine = new Map<number, MidiPart>()
+    const open = new Map<number, MidiNote[]>()
+    const programs = new Array<number>(16).fill(0)
+    while (file.at < end) {
+      tick += file.variable()
+      let b = file.byte()
+      if (b < 0x80) {
+        file.at--
+        b = status
+      } else if (b < 0xf0) status = b
+      if (b === 0xff) {
+        const type = file.byte()
+        const length = file.variable()
+        const next = file.at + length
+        if (type === 0x03) label = file.text(length).trim()
+        else if (type === 0x51 && length === 3) tempos.push({ tick, bpm: 60_000_000 / ((file.byte() << 16) | (file.byte() << 8) | file.byte()) })
+        else if (type === 0x58) meters.push({ tick, beats: file.byte(), unit: 2 ** file.byte() })
+        file.at = next
+        continue
+      }
+      if (b === 0xf0 || b === 0xf7) {
+        file.at += file.variable()
+        continue
+      }
+      const [command, channel] = [b >> 4, b & 15]
+      const one = file.byte()
+      const two = command === 0xc || command === 0xd ? 0 : file.byte()
+      if (command === 0xc) programs[channel] = one
+      const id = channel * 128 + one
+      if (command === 9 && two > 0) {
+        let part = mine.get(channel)
+        if (!part) {
+          part = { name: label, channel, program: programs[channel]!, notes: [] }
+          mine.set(channel, part)
+          parts.push(part)
+        }
+        const note = { tick, end: tick, midi: one, velocity: two / 127 }
+        part.notes.push(note)
+        open.set(id, [...(open.get(id) ?? []), note])
+      } else if (command === 8 || command === 9) {
+        const waiting = open.get(id)
+        const note = waiting?.shift()
+        if (note) note.end = tick
+      }
+    }
+    file.at = end
+  }
+  if (!parts.length) throw Error('The MIDI file has no notes')
+  const toStep = (tick: number) => Math.round((tick / division) * stepsPerBeat)
+
+  // Meter changes only count on a bar line, so walk the bars.
+  meters.sort((a, b) => a.tick - b.tick)
+  const lastStep = Math.max(...parts.flatMap((p) => p.notes.map((n) => toStep(n.end))))
+  const valid = (m: { beats: number; unit: number }) => [2, 4, 8, 16].includes(m.unit) && m.beats > 0
+  const meter: [number, number, number][] = []
+  let [beats, unit] = [4, 4]
+  const barLines = [0]
+  for (let bar = 0; barLines.at(-1)! < lastStep || bar === 0; bar++) {
+    const m = meters.findLast((x) => toStep(x.tick) <= barLines[bar]!)
+    if (m && valid(m) && (m.beats !== beats || m.unit !== unit || bar === 0)) {
+      ;[beats, unit] = [m.beats, m.unit]
+      if (bar > 0 || beats !== 4 || unit !== 4) meter.push([bar, beats, unit])
+    }
+    barLines.push(barLines[bar]! + (beats * 4 * stepsPerBeat) / unit)
+    if (barLines.length > 4000) throw Error('The MIDI file is too long')
+  }
+  const loopBars = barLines.length - 1
+  tempos.sort((a, b) => a.tick - b.tick)
+  const tempo: [number, number][] = []
+  for (const t of tempos) {
+    const point: [number, number] = [toStep(t.tick), clamp(round(t.bpm, 3), 20, 400)]
+    if (tempo.at(-1)?.[0] === point[0]) tempo[tempo.length - 1] = point
+    else if (tempo.at(-1)?.[1] !== point[1] && point[0] < barLines.at(-1)!) tempo.push(point)
+  }
+  const bpm = tempo[0]?.[0] === 0 ? tempo[0][1] : 120
+
+  const channels: SongChannel[] = []
+  const patterns: Record<string, { steps: number; notes: ReturnType<typeof packNote>[] }> = {}
+  const add = (label: string, sound: Pick<SongChannel, 'sample' | 'patch'>, notes: MidiNote[], channel: number) => {
+    const placed = notes
+      .map((n) => ({ step: toStep(n.tick), length: Math.max(1, toStep(n.end) - toStep(n.tick)), midi: n.midi, velocity: n.velocity }))
+      .filter((n) => n.step < barLines.at(-1)!)
+      .sort((a, b) => a.step - b.step || b.midi - a.midi)
+    // Cut a pattern every four bars, or at the next line that no note sounds across.
+    const refs: string[] = []
+    let from = 0
+    for (let bar = 1; bar <= loopBars; bar++) {
+      const line = barLines[bar]!
+      const crossing = placed.some((n) => n.step < line && n.step + n.length > line)
+      if (bar < loopBars && (bar - barLines.indexOf(from) < 4 || crossing)) continue
+      const inside = placed.filter((n) => n.step >= from && n.step < line)
+      const steps = line - from
+      const id = inside.length ? `${slug(label)}-${refs.length + 1}` : `rest-${steps}`
+      patterns[id] ??= {
+        steps,
+        notes: inside.map((n) => packNote(n.step - from, midiName(n.midi), Math.min(n.length, line - n.step), round(n.velocity, 2))),
+      }
+      refs.push(id)
+      from = line
+    }
+    while (refs.at(-1)?.startsWith('rest-')) refs.pop()
+    channels.push({ ...sound, vol: 0.7, pan: 0, patterns: refs, ...(channel === 9 ? { articulation: 'oneShot' as const } : {}) })
+  }
+  const labels = new Set<string>()
+  const unique = (label: string) => {
+    let name = slug(label)
+    for (let i = 2; labels.has(name); i++) name = `${slug(label)}-${i}`
+    labels.add(name)
+    return name
+  }
+  for (const part of parts) add(unique(part.channel === 9 ? 'drums' : part.name || 'part'), soundFor(part), part.notes, part.channel)
+  return {
+    ...{ name: slug(name), bpm, swing: 0, stepsPerBeat, beatsPerBar: 4, loopBars, masterGainDb: -6, loop: false, humanize: 0 },
+    ...(tempo.length > 1 ? { tempo } : {}),
+    ...(meter.length ? { meter } : {}),
+    ...{ channels, patterns },
+  }
+}
+
+export function writeMidi(song: SongSource, conditions: readonly string[] = [], drums: (channel: SongChannel) => boolean = (c) => c.sample === DRUM_KIT): Uint8Array<ArrayBuffer> {
+  const { song: compiled, error } = compile(song, conditions)
+  if (!compiled) throw Error(error)
+  const timing = timingOf(song)
+  const DIVISION = 960
+  const tick = (step: number) => Math.round((step / song.stepsPerBeat) * DIVISION)
+  type Event = { tick: number; order: number; data: number[] }
+  const variable = (value: number) => {
+    const out = [value & 0x7f]
+    while ((value >>= 7)) out.unshift((value & 0x7f) | 0x80)
+    return out
+  }
+  const text = (type: number, value: string) => {
+    const data = [...new TextEncoder().encode(value)]
+    return [0xff, type, ...variable(data.length), ...data]
+  }
+  const track = (events: Event[]) => {
+    events.sort((a, b) => a.tick - b.tick || a.order - b.order)
+    let at = 0
+    const body = events.flatMap((e) => {
+      const delta = e.tick - at
+      at = e.tick
+      return [...variable(delta), ...e.data]
+    })
+    body.push(0, 0xff, 0x2f, 0)
+    const size = body.length
+    return [0x4d, 0x54, 0x72, 0x6b, size >>> 24, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...body]
+  }
+  const tempo = (step: number, bpm: number): Event => {
+    const us = Math.round(60_000_000 / bpm)
+    return { tick: tick(step), order: 0, data: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] }
+  }
+  const conductor: Event[] = [{ tick: 0, order: 0, data: text(3, song.name) }]
+  const points = song.tempo?.length ? song.tempo : [[0, song.bpm] as const]
+  if (points[0]![0] > 0) conductor.push(tempo(0, song.bpm))
+  points.forEach(([step, bpm, curve], i) => {
+    const before = points[i - 1]
+    // MIDI has no tempo ramps. Follow one with a change on every beat.
+    if (curve === 'linear' && before)
+      for (let s = before[0] + song.stepsPerBeat; s < step; s += song.stepsPerBeat)
+        conductor.push(tempo(s, before[1] + ((bpm - before[1]) * (s - before[0])) / (step - before[0])))
+    conductor.push(tempo(step, bpm))
+  })
+  for (const [bar, beats, unit] of song.meter?.length && song.meter[0]![0] === 0 ? song.meter : [[0, song.beatsPerBar, 4] as const, ...(song.meter ?? [])])
+    conductor.push({ tick: tick(timing.barSteps[bar] ?? 0), order: 0, data: [0xff, 0x58, 4, beats, Math.log2(unit), 24, 8] })
+  for (const section of song.sections ?? []) conductor.push({ tick: tick(timing.barSteps[section.entry] ?? 0), order: 1, data: text(6, section.name) })
+  const tracks = [track(conductor)]
+  song.channels.forEach((channel, i) => {
+    const out = drums(channel) ? 9 : i % 15 >= 9 ? (i % 15) + 1 : i % 15 // Channel 10 is for kits.
+    const events: Event[] = [{ tick: 0, order: 0, data: text(3, channel.sample ?? channel.patch) }]
+    for (const n of compiled.notes) {
+      if (n.channel !== i) continue
+      const start = tick(compiled.stepAt(n.startSeconds))
+      const end = Math.max(start + 1, tick(compiled.stepAt(n.startSeconds + n.durationSeconds)))
+      events.push({ tick: start, order: 2, data: [0x90 | out, n.midi, clamp(Math.round(n.velocity * 127), 1, 127)] })
+      events.push({ tick: end, order: 1, data: [0x80 | out, n.midi, 0] })
+    }
+    tracks.push(track(events))
+  })
+  return Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, DIVISION >> 8, DIVISION & 255, ...tracks.flat()])
+}

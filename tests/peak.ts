@@ -1,0 +1,1 @@
+export default '/peak.js'

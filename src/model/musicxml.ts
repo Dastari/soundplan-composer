@@ -1,0 +1,160 @@
+// The written score as MusicXML 4.0, for notation programs, and guitar parts as plain text tabs.
+import { openNames } from './frets'
+import { barsOf, barTicks, dynamicsOf, Q, type Head, type NoteEvent, type PartScore, type StaffKind, type VoiceBar } from './notation'
+import { soundName, type Doc } from './song'
+
+const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+const TYPES = { w: 'whole', h: 'half', q: 'quarter', '8': 'eighth', '16': '16th', '32': '32nd', '64': '64th' } as const
+const CLEFS = { treble: ['G', 2], bass: ['F', 4], alto: ['C', 3], tenor: ['C', 4], percussion: ['percussion', 0] } as const
+const SIGNS: Record<string, string> = { '#': 'sharp', b: 'flat', n: 'natural', '##': 'double-sharp', bb: 'flat-flat' }
+/** General MIDI programs, so a notation program plays something close. */
+const PROGRAMS: [RegExp, number][] = [
+  [/grand|upright/i, 1], [/nylon/i, 25], [/mute/i, 29], [/riff|lead|distant/i, 31], [/harmonic/i, 32], [/clean|picked|guitar/i, 28], [/spicc|short/i, 46],
+  [/violin/i, 41], [/viola/i, 42], [/cell/i, 43], [/bass/i, 44], [/harp$/i, 47], [/timpani/i, 48], [/flute/i, 74], [/horn/i, 61],
+]
+
+const pitchOf = (h: Head) => `<pitch><step>${h.letter}</step>${h.alter ? `<alter>${h.alter}</alter>` : ''}<octave>${h.octave}</octave></pitch>`
+const HEADS = { x: 'x', circle: 'circle-x', diamond: 'diamond', triangle: 'triangle' } as const
+
+function noteXml(event: NoteEvent, head: Head | null, order: number, grace: boolean, options: { voice: number; staff: number; part: PartScore; onTab: boolean; tuplet?: 'start' | 'stop' | undefined }) {
+  const { voice, staff, part, onTab, tuplet } = options
+  const drum = part.kind === 'drums'
+  const out: string[] = ['<note>']
+  if (grace) out.push('<grace slash="yes"/>')
+  if (order > 0) out.push('<chord/>')
+  if (!head) out.push(event.whole ? '<rest measure="yes"/>' : '<rest/>')
+  else if (drum) out.push(`<unpitched><display-step>${head.letter}</display-step><display-octave>${head.octave}</display-octave></unpitched>`)
+  else out.push(pitchOf(head))
+  if (!grace) out.push(`<duration>${Math.round(event.ticks)}</duration>`)
+  if (head?.from && !grace) out.push('<tie type="stop"/>')
+  if (head?.to && !grace) out.push('<tie type="start"/>')
+  out.push(`<voice>${voice}</voice>`)
+  if (!event.whole) out.push(`<type>${grace ? 'eighth' : TYPES[event.value]}</type>`)
+  if (event.dots && !grace) out.push('<dot/>')
+  if (head?.sign && !onTab) out.push(`<accidental>${SIGNS[head.sign]}</accidental>`)
+  if (event.tuplet !== undefined && !grace) out.push('<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>')
+  if (head?.shape) out.push(`<notehead>${HEADS[head.shape]}</notehead>`)
+  out.push(`<staff>${staff}</staff>`)
+  const marks: string[] = []
+  if (head?.from && !grace) marks.push('<tied type="stop"/>')
+  if (head?.to && !grace) marks.push('<tied type="start"/>')
+  if (tuplet && order === 0) marks.push(`<tuplet type="${tuplet}"/>`)
+  if (onTab && head?.fret) marks.push(`<technical><string>${head.fret.string}</string><fret>${head.fret.fret + part.capo}</fret></technical>`)
+  if (marks.length) out.push(`<notations>${marks.join('')}</notations>`)
+  out.push('</note>')
+  return out.join('')
+}
+function voiceXml(voice: VoiceBar, options: { voice: number; staff: number; part: PartScore; onTab: boolean }) {
+  return voice.events
+    .map((event, i) => {
+      const heads = options.onTab ? event.heads.filter((h) => h.fret) : event.heads
+      const same = (e: NoteEvent | undefined) => e?.tuplet !== undefined && e.tuplet === event.tuplet
+      const tuplet = event.tuplet === undefined ? undefined : !same(voice.events[i - 1]) ? 'start' : !same(voice.events[i + 1]) ? 'stop' : undefined
+      const grace = event.grace.map((h) => noteXml(event, h, 0, true, options)).join('')
+      return grace + (heads.length ? heads.map((h, order) => noteXml(event, h, order, false, { ...options, tuplet })).join('') : noteXml(event, null, 0, false, { ...options, tuplet }))
+    })
+    .join('')
+}
+
+export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'>, parts: readonly PartScore[], signature: number): string {
+  const bars = barsOf(doc.song)
+  const name = (p: PartScore) => soundName(doc.song.channels[p.channel]!.sample ?? doc.song.channels[p.channel]!.patch)
+  const list = parts.map((p, i) => {
+    const program = PROGRAMS.find(([test]) => test.test(doc.song.channels[p.channel]!.sample ?? ''))?.[1] ?? 1
+    const channel = p.kind === 'drums' ? 10 : (i % 15) + 1 + Number(i % 15 >= 9)
+    return `<score-part id="P${i + 1}"><part-name>${escape(name(p))}</part-name><score-instrument id="P${i + 1}-I1"><instrument-name>${escape(name(p))}</instrument-name></score-instrument><midi-instrument id="P${i + 1}-I1"><midi-channel>${channel}</midi-channel><midi-program>${program}</midi-program></midi-instrument></score-part>`
+  })
+  const body = parts.map((part, i) => {
+    const notation = part.tab !== 'only'
+    const staves = [...(notation ? part.staves : []), ...(part.tuning ? ['tab' as const] : [])]
+    const marks = dynamicsOf(doc.song, part.channel)
+    const measures = bars.map((bar, b) => {
+      const out: string[] = [`<measure number="${b + 1}">`]
+      if (b === 0 || bar.newMetre) {
+        out.push('<attributes>')
+        if (b === 0) out.push(`<divisions>${Q}</divisions><key><fifths>${signature}</fifths></key>`)
+        out.push(`<time><beats>${bar.metre.beats}</beats><beat-type>${bar.metre.unit}</beat-type></time>`)
+        if (b === 0) {
+          if (staves.length > 1) out.push(`<staves>${staves.length}</staves>`)
+          staves.forEach((stave, s) => {
+            if (stave === 'tab') out.push(`<clef number="${s + 1}"><sign>TAB</sign></clef>`)
+            else {
+              const [sign, line] = CLEFS[stave.clef]
+              out.push(`<clef number="${s + 1}"><sign>${sign}</sign>${line ? `<line>${line}</line>` : ''}${stave.octave ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`)
+            }
+          })
+          if (part.tuning) {
+            const { strings } = part.tuning
+            const lines = strings.map((_, n) => {
+              // Lines count from the bottom.
+              const midi = strings[strings.length - 1 - n]!
+              const [, letter, sharp, octave] = /^([A-G])(#?)(-?\d+)$/.exec(NAMES[midi % 12]! + (Math.floor(midi / 12) - 1))!
+              return `<staff-tuning line="${n + 1}"><tuning-step>${letter}</tuning-step>${sharp ? '<tuning-alter>1</tuning-alter>' : ''}<tuning-octave>${octave}</tuning-octave></staff-tuning>`
+            })
+            out.push(`<staff-details number="${staves.length}"><staff-lines>${strings.length}</staff-lines>${lines.join('')}${part.capo ? `<capo>${part.capo}</capo>` : ''}</staff-details>`)
+          }
+        }
+        out.push('</attributes>')
+      }
+      if (i === 0 && bar.section) out.push(`<direction placement="above"><direction-type><rehearsal>${escape(bar.section)}</rehearsal></direction-type><staff>1</staff></direction>`)
+      if (i === 0 && bar.bpm) out.push(`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bar.bpm}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${bar.bpm}"/></direction>`)
+      const mark = marks.get(b)
+      if (mark) out.push(`<direction placement="below"><direction-type><dynamics><${mark}/></dynamics></direction-type><staff>1</staff></direction>`)
+      const back = `<backup><duration>${barTicks(bar.metre)}</duration></backup>`
+      const voices: string[] = []
+      if (notation) part.bars[b]!.forEach((stave, s) => stave.voices.forEach((voice, v) => voices.push(voiceXml(voice, { voice: s * 4 + v + 1, staff: s + 1, part, onTab: false }))))
+      if (part.tuning) part.bars[b]!.forEach((stave, s) => stave.voices.forEach((voice, v) => voices.push(voiceXml(voice, { voice: 20 + s * 4 + v + 1, staff: staves.length, part, onTab: true }))))
+      out.push(voices.join(back), '</measure>')
+      return out.join('')
+    })
+    return `<part id="P${i + 1}">\n${measures.join('\n')}\n</part>`
+  })
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+<work><work-title>${escape(doc.title)}</work-title></work>
+<identification><encoding><software>Soundplan Composer</software></encoding></identification>
+<part-list>${list.join('')}</part-list>
+${body.join('\n')}
+</score-partwise>
+`
+}
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+/** Whether a kind of stave can carry a tab. */
+export const canTab = (kind: StaffKind) => kind !== 'drums'
+
+/** A part as the text tab people paste into messages. Columns are not to scale, but every attack is in order. */
+export function writeTextTab(doc: Pick<Doc, 'title' | 'song'>, part: PartScore, width = 76): string {
+  if (!part.tuning) throw Error('This part has no tab')
+  const names = openNames(part.tuning)
+  const pad = Math.max(...names.map((n) => n.length))
+  const rows = names.length
+  const bars = barsOf(doc.song)
+  const blocks = part.bars.map((staves, b) => {
+    const events = staves.flatMap((s) => s.voices).flatMap((v) => v.events).filter((e) => e.heads.some((h) => h.fret && !h.from))
+    const times = [...new Set(events.map((e) => Math.round(e.at * 4)))].sort((a, b) => a - b)
+    const lines = Array.from({ length: rows }, () => '-')
+    times.forEach((time, i) => {
+      const cells = Array.from({ length: rows }, () => '')
+      for (const e of events) if (Math.round(e.at * 4) === time) for (const h of e.heads) if (h.fret && !h.from) cells[h.fret.string - 1] = String(h.fret.fret)
+      const wide = Math.max(...cells.map((c) => c.length))
+      // Longer notes leave more room, a dash to a sixteenth.
+      const gap = Math.max(1, Math.min(8, Math.round(((times[i + 1] ?? barTicks(bars[b]!.metre) * 4) - time) / Q)))
+      lines.forEach((_, r) => (lines[r] += cells[r]!.padEnd(wide, '-') + '-'.repeat(gap)))
+    })
+    if (!times.length) lines.forEach((_, r) => (lines[r] += '-----'))
+    return lines
+  })
+  const out = [doc.title, `${soundName(doc.song.channels[part.channel]!.sample ?? doc.song.channels[part.channel]!.patch)}, ${part.tuning.label}${part.capo ? `, capo ${part.capo}` : ''}`, '']
+  let lines: string[] = []
+  const flush = () => {
+    if (lines.length) out.push(...lines.map((l, r) => names[r]!.padEnd(pad) + '|' + l), '')
+    lines = []
+  }
+  for (const block of blocks) {
+    if (lines.length && lines[0]!.length + block[0]!.length > width) flush()
+    lines = block.map((l, r) => (lines[r] ?? '') + l + '|')
+  }
+  flush()
+  return out.join('\n')
+}

@@ -1,0 +1,13 @@
+@layer theme, base, components, utilities;
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import 'glass-ux/styles.css';
+@import './styles/console.css';
+@import './styles/shell.css';
+@import './styles/kit.css';
+@import './styles/panels.css';
+@import './styles/dialogs.css';
+@import './styles/play.css';
+@import './styles/score.css';
+@source "../node_modules/glass-ux/dist";
+@source "./";
