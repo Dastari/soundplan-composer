@@ -9,7 +9,7 @@ import { Knob, showLevel } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
 import { ACTIONS, keysOf } from './actions'
 import { showDialog } from './ui-state'
-import { IconCountIn, IconFollow, IconMetronome, IconPlay, IconRecord, IconRepeat, IconSkipBack, IconStop, IconVolume } from './icons'
+import { IconCountIn, IconFollow, IconMetronome, IconPause, IconPlay, IconRecord, IconRepeat, IconSkipBack, IconStop, IconVolume } from './icons'
 import { editSong, setStudio, studio, useSong, useStudio, type Rendering } from './store'
 
 function Toggle({ id, on, icon, label = ACTIONS[id]!.label, tone }: { id: string; on: boolean; icon: ReactNode; label?: string; tone?: 'danger' }) {
@@ -121,6 +121,7 @@ export function TransportBar() {
   const monitor = useTransport((s) => s.monitor)
   const recording = useSong().recording
   const { source, loopOn, metronome, countIn, armed, follow } = useStudio()
+  const sounding = useTransport((s) => s.playing || s.file !== null)
   const busy = !playing && loading !== null
   useEffect(() => {
     const show = () =>
@@ -142,11 +143,16 @@ export function TransportBar() {
             onClick={() => engine.seek(0)}
           />
           <Button
-            {...{ size: 'sm', variant: playing || busy ? 'secondary' : 'primary', icon: playing || busy ? <IconStop /> : <IconPlay />, shortcut: 'space' }}
-            aria-label={playing || busy ? 'Stop' : 'Play'}
-            tooltip={busy ? `Loading ${loading.done} of ${loading.total} samples` : playing ? 'Stop' : 'Play'}
+            {...{ size: 'sm', variant: playing || busy ? 'secondary' : 'primary', icon: playing || busy ? <IconPause /> : <IconPlay />, shortcut: 'space' }}
+            aria-label={playing || busy ? 'Pause' : 'Play'}
+            tooltip={busy ? `Loading ${loading.done} of ${loading.total} samples` : playing ? 'Pause' : 'Play'}
             onClick={() => void engine.toggle()}
             className="transport-play"
+          />
+          <Button
+            {...{ size: 'sm', variant: 'ghost', icon: <IconStop />, tooltip: 'Stop', shortcut: keysOf('play.stop')! }}
+            aria-label="Stop"
+            onClick={() => engine.stop()}
           />
           <Toggle id="play.record" on={armed} icon={<IconRecord />} tone="danger" />
           <Toggle id="play.loop" on={loopOn} icon={<IconRepeat />} />
@@ -169,8 +175,8 @@ export function TransportBar() {
           />
         </div>
         <div className="transport-meters" aria-hidden>
-          <LevelBar {...{ live: playing, label: 'Left', orientation: 'horizontal' }} read={() => engine.master?.read().left ?? 0} />
-          <LevelBar {...{ live: playing, label: 'Right', orientation: 'horizontal' }} read={() => engine.master?.read().right ?? 0} />
+          <LevelBar {...{ live: sounding, label: 'Left', orientation: 'horizontal' }} read={() => engine.master?.read().left ?? 0} />
+          <LevelBar {...{ live: sounding, label: 'Right', orientation: 'horizontal' }} read={() => engine.master?.read().right ?? 0} />
         </div>
         <div className="transport-level">
           <IconVolume aria-hidden className="transport-icon" />

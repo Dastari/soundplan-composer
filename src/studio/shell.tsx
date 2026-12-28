@@ -19,6 +19,7 @@ import { boot, useSession } from './session'
 import { edit, useStudio } from './store'
 import { importFiles } from './transfer'
 import { TransportBar } from './transport-bar'
+import { useSpaceBar } from './space'
 import { openWorkspace, setLayout, showPanel, useUi } from './ui-state'
 
 function Title() {
@@ -183,6 +184,7 @@ export function Studio() {
   const title = useStudio((s) => s.doc.title)
   useMidiInput()
   useTypingKeys()
+  useSpaceBar()
   useFieldsCommitFirst()
   useEffect(() => void boot(), [])
   useEffect(() => {

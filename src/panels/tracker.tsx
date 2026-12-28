@@ -69,7 +69,7 @@ interface Editing extends Cursor {
 
 export function Tracker() {
   const song = useSong()
-  const { channel, cursor, range, rowSteps, octave, advance, velocity, channels: monitor } = useStudio()
+  const { channel, cursor, range, rowSteps, octave, advance, velocity, channels, layers } = useStudio()
   const playing = useTransport((s) => s.playing)
   const theme = useTheme()
   const timing = timingOf(song)
@@ -186,7 +186,7 @@ export function Tracker() {
       const left = place.left - scrollLeft
       if (left > view.width || left + place.width < gutter) continue
       const colour = partColour(t, hueOf(song, c))
-      const quiet = !isAudible(monitor, c)
+      const quiet = !isAudible({ channels, layers }, 'channels', c)
       const placed = placedNotes(song, c)
       const { rows: byRow } = rowsOf(placed, rowSteps)
       g.globalAlpha = quiet ? 0.45 : 1

@@ -3,9 +3,9 @@ import { confirm } from 'glass-ux/alert-dialog'
 import { EmptyState } from 'glass-ux/empty-state'
 import { SearchField } from 'glass-ux/input'
 import { Tabs } from 'glass-ux/tabs'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { SongChannel } from 'soundplan'
-import { engine } from '~/audio/engine'
+import { engine, useTransport } from '~/audio/engine'
 import { assetList, bankInstruments, secondsOf, useAssetVersion, type DemoInfo } from '~/model/files'
 import { soundName } from '~/model/song'
 import { PATCH_NAMES, soundGroups } from '~/model/sounds'
@@ -210,32 +210,21 @@ function Sounds({ query }: { query: string }) {
 function Files({ query }: { query: string }) {
   useAssetVersion()
   const song = useStudio((s) => s.doc.song)
-  const [playing, setPlaying] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => (clearTimeout(timer.current), engine.stopFile()), [])
-  const play = async (file: string) => {
-    clearTimeout(timer.current)
-    if (playing === file) {
-      engine.stopFile()
-      return setPlaying(null)
-    }
-    setPlaying(file)
-    const buffer = await engine.playFile(file)
-    timer.current = setTimeout(() => setPlaying(null), buffer.duration * 1000)
-  }
+  const playing = useTransport((s) => s.file?.id)
+  useEffect(() => () => engine.stopFile(), [])
+  const play = (file: string) => (playing === file ? engine.stopFile() : void engine.playFile(file))
   const own = assetList().filter((a) => matches(a.name, query))
   const used = [...new Set((song.recording ?? []).flatMap((l) => l.clips.flatMap((c) => [c.file, ...(c.takes ?? []).map((t) => t.file)])))].filter((f) => matches(f, query) && !own.some((a) => a.file === f))
   const bring = async () => void importFiles(await pickFiles('audio/*'))
   const tools = (file: string, name: string, more?: ReactNode) => (
     <>
-      <Button {...{ size: 'sm', variant: 'ghost', icon: playing === file ? <IconStop /> : <IconPlay />, tooltip: playing === file ? 'Stop' : 'Hear it' }} aria-label={`${playing === file ? 'Stop' : 'Hear'} ${name}`} onClick={() => void play(file)} />
+      <Button {...{ size: 'sm', variant: 'ghost', icon: playing === file ? <IconStop /> : <IconPlay />, tooltip: playing === file ? 'Stop' : 'Hear it' }} aria-label={`${playing === file ? 'Stop' : 'Hear'} ${name}`} onClick={() => play(file)} />
       <Button {...{ size: 'sm', variant: 'ghost', icon: <IconPlus />, tooltip: 'Add as a recorded layer' }} aria-label={`Add ${name} as a recorded layer`} onClick={() => addClip(file, secondsOf(file) ?? 1)} />
       {more}
     </>
   )
   const remove = async (file: string, name: string) => {
     if (!(await confirm({ title: `Delete ${name}?`, description: 'Projects that use it lose this audio.', confirmLabel: 'Delete audio', tone: 'danger' }))) return
-    if (playing === file) setPlaying(null)
     await removeAsset(file)
   }
   if (!own.length && !used.length)

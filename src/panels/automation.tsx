@@ -4,13 +4,14 @@ import { EmptyState } from 'glass-ux/empty-state'
 import { Segmented } from 'glass-ux/segmented'
 import { Switch } from 'glass-ux/switch'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { engine, setLoop, useTransport } from '~/audio/engine'
+import { engine, setLoop } from '~/audio/engine'
 import { barAt, barStart, blocksOf, clamp, firstFrom, placedNotes, positionLabel, round, timingOf, hueOf } from '~/model/song'
 import { IconAutomation, IconEdit, IconTrash, IconZoomIn, IconZoomOut } from '~/studio/icons'
 import { channelLanes, layerLanes, openLane, songLanes, useLane, valueAt, type Lane, type Point } from '~/studio/lanes'
 import { edit, gesture, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { Num, PanelBar } from '~/ui/bits'
-import { drag, useFrame, type Draw } from '~/ui/canvas'
+import { drag, type Draw } from '~/ui/canvas'
+import { Playhead } from '~/ui/playhead'
 import { partColour, useTheme } from '~/ui/theme'
 import { drawGrid, drawRuler, type Axis } from '~/ui/timeline'
 import { ScrollCanvas } from './tracker'
@@ -25,12 +26,10 @@ const sorted = (points: readonly Point[]) => {
 export function Automation() {
   const song = useSong()
   const { focus, channel, layer, zoom, loop, loopOn, snap } = useStudio()
-  const playing = useTransport((s) => s.playing)
   const { scope, id } = useLane()
   const theme = useTheme()
   const timing = timingOf(song)
   const scroller = useRef<HTMLDivElement>(null)
-  const playhead = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<Tool>('point')
   const [chosen, setChosen] = useState<number | null>(null)
   const [hover, setHover] = useState<{ step: number; value: number } | null>(null)
@@ -54,17 +53,6 @@ export function Automation() {
     return clamp(round(Math.round(curve.from(p) / step) * step, 5), min, max)
   }
 
-  useFrame(() => {
-    const box = scroller.current
-    const head = playhead.current
-    if (!box || !head) return
-    const at = engine.position() * perStep
-    const room = box.clientWidth - scale
-    if (playing && studio().follow && (at < box.scrollLeft || at > box.scrollLeft + room * 0.88)) box.scrollLeft = at - room * 0.1
-    const left = scale + at - box.scrollLeft
-    head.style.transform = `translateX(${left.toFixed(1)}px)`
-    head.style.visibility = left < scale - 1 || left > box.clientWidth ? 'hidden' : 'visible'
-  })
   useLayoutEffect(() => setChosen(null), [lane?.id, lane?.group])
   useLayoutEffect(() => {
     const box = scroller.current
@@ -199,16 +187,19 @@ export function Automation() {
   }
 
   // ---- Pointing ----------------------------------------------------------------------------------
+  const onGrid = (raw: number, free = false) => {
+    const inside = Math.min(raw, timing.lengthSteps - 1e-6)
+    const from = barStart(timing, barAt(timing, inside))
+    const beat = timing.beatAt(inside)
+    const grid = lane.onBeat ? beat : free ? 1 : snap * perStep >= 6 ? snap : beat
+    return clamp(from + Math.round((raw - from) / grid) * grid, 0, timing.lengthSteps - (lane.onBeat ? 1 : 0))
+  }
   const locate = (e: { clientX: number; clientY: number }, free = false) => {
     const box = scroller.current!
     const rect = box.getBoundingClientRect()
     const [px, py] = [e.clientX - rect.left, e.clientY - rect.top]
     const raw = clamp((px - scale + box.scrollLeft) / perStep, 0, timing.lengthSteps)
-    const bar = barAt(timing, Math.min(raw, timing.lengthSteps - 1e-6))
-    const beat = timing.beatAt(Math.min(raw, timing.lengthSteps - 1e-6))
-    const grid = lane.onBeat ? beat : free ? 1 : snap * perStep >= 6 ? snap : beat
-    const from = barStart(timing, bar)
-    const step = clamp(from + Math.round((raw - from) / grid) * grid, 0, timing.lengthSteps - (lane.onBeat ? 1 : 0))
+    const step = onGrid(raw, free)
     const near = lane.points.findIndex(([s, v]) => Math.hypot(x(s) - px, yOf(v, box.clientHeight) - py) < 9)
     return { px, py, raw, step, value: valueOf(py, box.clientHeight), near: near < 0 ? null : near, height: box.clientHeight, width: box.clientWidth }
   }
@@ -380,7 +371,7 @@ export function Automation() {
             <div style={{ width, height: '100%', position: 'relative' }}>
               <div className="sticky-view">
                 <ScrollCanvas draw={draw} live={false} scroller={scroller} />
-                <div ref={playhead} className="playhead" aria-hidden />
+                <Playhead {...{ scroller, perStep }} left={scale} snap={onGrid} />
               </div>
             </div>
           </ContextMenu.Trigger>

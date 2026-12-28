@@ -5,7 +5,7 @@ import { applyGain, encodeAudio, FORMATS, gainFor, type Bitrate, type Format } f
 import { measure, render, type Loudness, type RenderOptions } from '~/audio/render'
 import { bankInstruments } from '~/model/files'
 import { barStart, channelLabel, slug, timingOf } from '~/model/song'
-import { isAudible, studio, type Rendering } from './store'
+import { isHeard, renderingOf, studio, type Rendering } from './store'
 
 export interface ExportSettings {
   what: 'mix' | 'stems'
@@ -42,8 +42,11 @@ export function rangeOf(range: string): { from: number; to: number; label: strin
 }
 
 export async function runExport(settings: ExportSettings, progress: (fraction: number, label: string) => void, signal: AbortSignal): Promise<ExportResult> {
-  const { doc, channels, layers } = studio()
+  const { doc } = studio()
   const { song } = doc
+  // With the mutes and solos, a soloed part is in the file whatever else was asked for, as it is in the studio.
+  const heard = { ...studio(), source: settings.source }
+  const source = settings.muted ? renderingOf(heard) : settings.source
   const { from, to, label } = rangeOf(settings.range)
   const { master, room } = useTransport.getState()
   const passes = settings.seamless ? 2 : settings.passes
@@ -52,13 +55,13 @@ export async function runExport(settings: ExportSettings, progress: (fraction: n
   // An offline render and live playback compete for the same cores.
   if (useTransport.getState().playing) engine.pause()
   const options: RenderOptions = {
-    ...{ song, conditions: doc.conditions, map: { ...bankInstruments, ...doc.instruments }, source: settings.source, from, to, passes, master, room, signal },
+    ...{ song, conditions: doc.conditions, map: { ...bankInstruments, ...doc.instruments }, source, from, to, passes, master, room, signal },
     ...{ tail: settings.seamless ? 0 : settings.tail, intensity: settings.intensity, limiter: true },
     ...(settings.muted
       ? {
           muted: {
-            channels: song.channels.flatMap((_, i) => (isAudible(channels, i) ? [] : [i])),
-            layers: (song.recording ?? []).flatMap((_, i) => (isAudible(layers, i) ? [] : [i])),
+            channels: song.channels.flatMap((_, i) => (isHeard(heard, 'channels', i) ? [] : [i])),
+            layers: (song.recording ?? []).flatMap((_, i) => (isHeard(heard, 'layers', i) ? [] : [i])),
           },
         }
       : {}),
@@ -87,9 +90,9 @@ export async function runExport(settings: ExportSettings, progress: (fraction: n
   }
 
   const parts: { name: string; only: NonNullable<RenderOptions['only']> }[] = [
-    ...(settings.source === 'recording' ? [] : song.channels.flatMap((c, index) => (c.patterns.length ? [{ name: channelLabel(c, index), only: { kind: 'channel' as const, index } }] : []))),
-    ...(settings.source === 'notes' ? [] : (song.recording ?? []).map((l, index) => ({ name: l.name, only: { kind: 'layer' as const, index } }))),
-  ].filter(({ only }) => !settings.muted || isAudible(only.kind === 'channel' ? channels : layers, only.index))
+    ...(source === 'recording' ? [] : song.channels.flatMap((c, index) => (c.patterns.length ? [{ name: channelLabel(c, index), only: { kind: 'channel' as const, index } }] : []))),
+    ...(source === 'notes' ? [] : (song.recording ?? []).map((l, index) => ({ name: l.name, only: { kind: 'layer' as const, index } }))),
+  ].filter(({ only }) => !settings.muted || isHeard(heard, only.kind === 'channel' ? 'channels' : 'layers', only.index))
   if (!parts.length) throw Error('There is no part to render')
   const files = new Map<number, [name: string, data: Uint8Array]>()
   let sum: Float32Array[] | undefined

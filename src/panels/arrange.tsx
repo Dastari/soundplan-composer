@@ -16,12 +16,13 @@ import { addBlock, addChannel, addSection, copyClip, currentBlock, cutClip, drop
 import { IconAutomation, IconFit, IconLayers, IconMusic, IconPlus, IconTrash, IconWaves, IconZoomIn, IconZoomOut } from '~/studio/icons'
 import { openLane, songLanes, valueAt, type Lane } from '~/studio/lanes'
 import { ActionItem } from '~/studio/note-menu'
-import { editSong, gesture, isAudible, selectChannel, selectLayer, setStudio, studio, useSong, useStudio } from '~/studio/store'
+import { editSong, gesture, isHeard, selectChannel, selectLayer, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { showPanel } from '~/studio/ui-state'
 import { Num, PanelBar } from '~/ui/bits'
-import { drag, gloss, useFrame, type Draw } from '~/ui/canvas'
+import { drag, gloss, type Draw } from '~/ui/canvas'
 import { Knob, levelCurve, showLevel } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
+import { Playhead } from '~/ui/playhead'
 import { partColour, partSoft, partVar, useTheme, type Theme } from '~/ui/theme'
 import { drawGrid, drawRuler, type Axis } from '~/ui/timeline'
 import { MonitorButtons, ScrollCanvas } from './tracker'
@@ -48,14 +49,13 @@ function stackSections(sections: readonly { name: string; entry: number; exit: n
 
 export function Arrange() {
   const song = useSong()
-  const { channel, layer, clip: chosenClip, focus, block, zoom, loop, loopOn, channels, layers, cursor } = useStudio()
+  const { channel, layer, clip: chosenClip, focus, block, zoom, loop, loopOn, channels, layers, cursor, source, doc } = useStudio()
   const playing = useTransport((s) => s.playing)
   const section = useTransport((s) => s.section)
   const theme = useTheme()
   const timing = timingOf(song)
   const scroller = useRef<HTMLDivElement>(null)
   const heads = useRef<HTMLDivElement>(null)
-  const playhead = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState<Height>('m')
   const [moving, setMoving] = useState<{ channel: number; from: number; steps: number; copy: boolean; name: string } | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
@@ -83,16 +83,6 @@ export function Arrange() {
   const barsOf = (a: number, b: number) => ({ from: barStart(timing, a), to: barStart(timing, b) })
 
   // ---- Moving with the music ---------------------------------------------------------------------
-  useFrame(() => {
-    const box = scroller.current
-    const head = playhead.current
-    if (!box || !head) return
-    const at = engine.position() * perStep
-    if (playing && studio().follow && (at < box.scrollLeft || at > box.scrollLeft + box.clientWidth * 0.88)) box.scrollLeft = at - box.clientWidth * 0.1
-    const left = at - box.scrollLeft
-    head.style.transform = `translateX(${left.toFixed(1)}px)`
-    head.style.visibility = left < -1 || left > box.clientWidth ? 'hidden' : 'visible'
-  })
   const setZoom = (next: number, anchor?: number) => {
     const box = scroller.current
     const value = clamp(next, 0.75, 160)
@@ -138,7 +128,7 @@ export function Arrange() {
         g.fillStyle = t.hover
         g.fillRect(0, y, view.width, rowHeight)
       }
-      const quiet = !isAudible(row.kind === 'channel' ? channels : layers, row.index)
+      const quiet = !isHeard({ channels, layers, source, doc }, row.kind === 'channel' ? 'channels' : 'layers', row.index)
       g.globalAlpha = quiet ? 0.35 : 1
       if (row.kind === 'channel') drawChannel(g, axis, row.index, y, t)
       else drawLayer(g, axis, row.index, y, i, t)
@@ -437,7 +427,7 @@ export function Arrange() {
           }
         },
         () => {
-          if (!dragged) engine.seek(event.shiftKey ? hit.step : snapped(hit.step) >= timing.lengthSteps ? hit.step : snapToGrid(hit.step))
+          if (!dragged) engine.seek(event.shiftKey ? hit.step : snapToGrid(hit.step))
         },
       )
       return
@@ -526,7 +516,8 @@ export function Arrange() {
   const snapToGrid = (step: number) => {
     const beat = timing.beatAt(step)
     const bar = barStart(timing, barAt(timing, step))
-    return perStep * beat < 10 ? snapped(step) : bar + Math.round((step - bar) / beat) * beat
+    const at = perStep * beat < 10 ? snapped(step) : bar + Math.round((step - bar) / beat) * beat
+    return at >= timing.lengthSteps ? step : at
   }
   const open = (e: { clientX: number; clientY: number }) => {
     const hit = locate(e)
@@ -704,7 +695,7 @@ export function Arrange() {
               <div style={{ width, height: full, position: 'relative' }}>
                 <div className="sticky-view">
                   <ScrollCanvas draw={draw} live={false} scroller={scroller} />
-                  <div ref={playhead} className="playhead" aria-hidden />
+                  <Playhead {...{ scroller, perStep }} snap={snapToGrid} />
                 </div>
               </div>
             </ContextMenu.Trigger>

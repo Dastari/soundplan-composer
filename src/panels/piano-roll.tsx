@@ -19,7 +19,8 @@ import { midiOfKey, playKey } from '~/studio/keys'
 import { NoteMenu } from '~/studio/note-menu'
 import { editSong, gesture, isAudible, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { PanelBar } from '~/ui/bits'
-import { drag, gloss, useFrame, type Draw } from '~/ui/canvas'
+import { drag, gloss, type Draw } from '~/ui/canvas'
+import { Playhead } from '~/ui/playhead'
 import { partColour, partSoft, useTheme } from '~/ui/theme'
 import { ScrollCanvas } from './tracker'
 
@@ -82,13 +83,6 @@ export function PianoRoll() {
     const middle = notes.length ? notes.slice(0, 60).reduce((s, n) => s + n.midi, 0) / Math.min(60, notes.length) : 60
     el.scrollTop = (127 - middle) * rowHeight - (el.clientHeight - laneHeight) / 2
   }, [channel, notes, rowHeight, laneHeight])
-  useFrame(() => {
-    const el = scroller.current
-    if (!el || !studio().follow) return
-    const at = engine.position() * perStep
-    const room = el.clientWidth - keys
-    if (at < el.scrollLeft || at > el.scrollLeft + room * 0.85) el.scrollLeft = at - room * 0.12
-  }, playing)
 
   const valueOf = (n: Placed) => (lane === 'velocity' ? n.velocity : ((n.fx?.[lane as 'bendCents'] as number | undefined) ?? LANES[lane].rest))
   const laneY = (value: number, top: number) => {
@@ -142,7 +136,7 @@ export function PianoRoll() {
     }
     if (ghosts === 'others')
       song.channels.forEach((_, c) => {
-        if (c === channel || !isAudible(studio().channels, c)) return
+        if (c === channel || !isAudible(studio(), 'channels', c)) return
         const other = placedNotes(song, c)
         g.fillStyle = partColour(t, hueOf(song, c))
         g.globalAlpha = 0.2
@@ -315,11 +309,6 @@ export function PianoRoll() {
     }
     g.fillStyle = t.lineStrong
     g.fillRect(0, ruler - 1, view.width, 1)
-    const now = x(engine.position())
-    if (now >= keys) {
-      g.fillStyle = t.accent
-      g.fillRect(now, 0, 1.5, view.height)
-    }
   }
   const grid = (g: CanvasRenderingContext2D, h: number, from: number, to: number, t: typeof theme) => {
     for (let bar = barAt(timing, from); bar < song.loopBars && barStart(timing, bar) <= to; bar++) {
@@ -737,6 +726,7 @@ export function PianoRoll() {
             <div style={{ width, height, position: 'relative' }}>
               <div className="sticky-view">
                 <ScrollCanvas draw={draw} live={playing} scroller={scroller} />
+                <Playhead {...{ scroller, perStep }} left={keys} snap={(step) => Math.round(step / snap) * snap} />
               </div>
             </div>
           </ContextMenu.Trigger>

@@ -7,7 +7,7 @@ import { openDemo, openProject, useSession } from './session'
 import { useLive } from './live'
 import { LOOKS, setLook, useLook, type Look } from './look'
 import { useStudio } from './store'
-import { hidePanel, isOpen, openWorkspace, showPanel, useUi } from './ui-state'
+import { hidePanel, isOpen, openWorkspace, resetView, showPanel, useUi } from './ui-state'
 
 const item = (id: string, disabledReason?: string | false | null): MenubarEntryOrSkip => {
   const { label, icon, tone, run } = ACTIONS[id]!
@@ -115,7 +115,7 @@ export function StudioMenus() {
         ...{ id: 'transport', label: 'Transport' },
         items: [
           item('play.toggle'),
-          item('play.pause'),
+          item('play.stop'),
           item('play.cursor'),
           item('play.start'),
           { kind: 'separator', id: 't1' },
@@ -143,6 +143,7 @@ export function StudioMenus() {
           { kind: 'radio', id: 'v3', label: 'Look', value: look, onValueChange: (id) => setLook(id as Look), options: Object.entries(LOOKS).map(([value, label]) => ({ value, label })) },
           { kind: 'separator', id: 'v4' },
           item('view.appearance'),
+          { id: 'view.reset', label: 'Reset', icon: ACTIONS['view.reset']!.icon, onSelect: resetView },
         ],
       },
       { id: 'help', label: 'Help', items: [item('help.shortcuts'), item('help.about')] },

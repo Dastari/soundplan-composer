@@ -3,12 +3,12 @@ import { confirm } from 'glass-ux/alert-dialog'
 import { usePaletteCommands, type PaletteCommand } from 'glass-ux/command-palette'
 import { useShortcutCommands, type ShortcutCommand } from 'glass-ux/keymap'
 import { useMemo, type ReactNode } from 'react'
-import { engine } from '~/audio/engine'
+import { engine, useTransport } from '~/audio/engine'
 import { DRUM_KIT } from '~/model/kit'
 import * as c from './commands'
 import {
-  IconCopy, IconCut, IconDownload, IconFilePlus, IconHistory, IconMetronome, IconMusic, IconPlay, IconPrinter, IconRecord, IconRedo, IconRepeat, IconSearch, IconSettings,
-  IconSkipBack, IconTrash, IconUndo, IconUpload,
+  IconCopy, IconCut, IconDownload, IconFilePlus, IconHistory, IconMetronome, IconMusic, IconPlay, IconPrinter, IconRecord, IconRedo, IconRepeat, IconRotateCcw, IconSearch, IconSettings,
+  IconSkipBack, IconStop, IconTrash, IconUndo, IconUpload,
 } from './icons'
 import { keepPhrase, toggleRecord } from './live'
 import { LOOKS, setLook, type Look } from './look'
@@ -17,7 +17,8 @@ import { newProject, openDemo, openProject, saveCopy, useSession } from './sessi
 import { redo, setStudio, studio, toggleMute, toggleSolo, undo } from './store'
 import { importFiles } from './transfer'
 import { printScore, saveMusicXml, saveTextTab } from './score'
-import { openWorkspace, showDialog, showPanel } from './ui-state'
+import { spaceIsFree } from './space'
+import { openWorkspace, resetView, showDialog, showPanel } from './ui-state'
 
 export interface Action {
   id: string
@@ -30,6 +31,11 @@ export interface Action {
   scoped?: boolean
   when?: () => boolean
   run: () => unknown
+}
+/** While a file plays by itself, that is what stops. */
+const playOrPause = () => {
+  const { playing, file } = useTransport.getState()
+  return file && !playing ? engine.stopFile() : engine.toggle()
 }
 const toggle = (key: 'loopOn' | 'metronome' | 'countIn' | 'follow') => () => setStudio({ [key]: !studio()[key] })
 
@@ -113,8 +119,8 @@ const list: Action[] = [
   { id: 'bars.insert', label: 'Insert bars', group: 'Pattern', run: c.insertBarsHere },
   { id: 'bars.delete', label: 'Delete bars', group: 'Pattern', run: c.deleteBarsHere },
 
-  { id: 'play.toggle', label: 'Play or stop', group: 'Transport', icon: <IconPlay />, keys: 'space', when: () => !document.activeElement?.matches('button:focus-visible,[role]:not([role="application"],[role="slider"]):focus-visible'), run: () => engine.toggle() },
-  { id: 'play.pause', label: 'Pause here', group: 'Transport', keys: 'shift+space', run: () => engine.pause() },
+  { id: 'play.toggle', label: 'Play or pause', group: 'Transport', icon: <IconPlay />, keys: 'space', when: spaceIsFree, run: playOrPause },
+  { id: 'play.stop', label: 'Stop', group: 'Transport', icon: <IconStop />, keys: 'shift+space', when: spaceIsFree, run: () => engine.stop() },
   { id: 'play.start', label: 'Go to the start', group: 'Transport', icon: <IconSkipBack />, keys: 'mod+home', run: () => engine.seek(0) },
   { id: 'play.cursor', label: 'Play from the cursor', group: 'Transport', keys: 'mod+enter', run: () => engine.play(studio().cursor.step) },
   { id: 'play.loop', label: 'Loop', group: 'Transport', icon: <IconRepeat />, keys: 'alt+shift+l', run: toggle('loopOn') },
@@ -132,6 +138,7 @@ const list: Action[] = [
   ...Object.entries(WORKSPACES).map(([id, w]): Action => ({ id: 'workspace.' + id, label: `${w.label} workspace`, group: 'View', run: () => openWorkspace(id) })),
   ...(Object.keys(LOOKS) as Look[]).map((id): Action => ({ id: 'look.' + id, label: `${LOOKS[id]} look`, group: 'View', run: () => setLook(id) })),
   { id: 'view.appearance', label: 'Appearance…', group: 'View', icon: <IconSettings />, run: () => showDialog('appearance') },
+  { id: 'view.reset', label: 'Reset view', group: 'View', icon: <IconRotateCcw />, run: resetView },
   { id: 'help.shortcuts', label: 'Keyboard shortcuts', group: 'Help', icon: <IconSearch />, keys: 'mod+/', run: () => showDialog('shortcuts') },
   { id: 'help.about', label: 'Samples and rights', group: 'Help', run: () => showDialog('about') },
 ]

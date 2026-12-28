@@ -225,12 +225,34 @@ export const toggleMute = (kind: 'channels' | 'layers', index: number) =>
   setStudio((s) => ({ [kind]: { ...s[kind], muted: flip(s[kind].muted, index) } }) as Partial<StudioState>)
 export const toggleSolo = (kind: 'channels' | 'layers', index: number, only = false) =>
   setStudio((s) => {
-    const { soloed } = s[kind]
-    const next = only ? (soloed.length === 1 && soloed[0] === index ? [] : [index]) : flip(soloed, index)
-    return { [kind]: { ...s[kind], soloed: next } } as Partial<StudioState>
+    if (!only) return { [kind]: { ...s[kind], soloed: flip(s[kind].soloed, index) } } as Partial<StudioState>
+    const alone = isAudible(s, kind, index) && s.channels.soloed.length + s.layers.soloed.length === 1
+    const none = { channels: { ...s.channels, soloed: [] }, layers: { ...s.layers, soloed: [] } }
+    return alone ? none : { ...none, [kind]: { ...s[kind], soloed: [index] } }
   })
-export const isAudible = ({ muted, soloed }: Monitor, index: number) =>
-  soloed.length ? soloed.includes(index) : !muted.includes(index)
+
+type Heard = Pick<StudioState, 'channels' | 'layers'>
+const soloing = (s: Heard) => s.channels.soloed.length + s.layers.soloed.length > 0
+/** What the mutes and solos let through. A solo silences every other part, recorded or not. */
+export const isAudible = (s: Heard, kind: 'channels' | 'layers', index: number) =>
+  soloing(s) ? s[kind].soloed.includes(index) : !s[kind].muted.includes(index)
+/** Whether a part sounds: one that is let through, and that belongs to what plays or is soloed. */
+export const isHeard = (s: Heard & Pick<StudioState, 'source' | 'doc'>, kind: 'channels' | 'layers', index: number) => {
+  if (!isAudible(s, kind, index)) return false
+  const { recording, channels } = s.doc.song
+  if (soloing(s) || !recording?.length) return true
+  return kind === 'layers' ? s.source !== 'notes' : s.source !== 'recording' || !!channels[index]?.alongside
+}
+/** What has to run for that. A part is soloed to be heard, so it runs whatever else plays. */
+export function renderingOf(s: Heard & Pick<StudioState, 'source' | 'doc'>): Rendering {
+  const { recording, channels } = s.doc.song
+  if (!recording?.length) return 'notes'
+  // The recorded layers bring the channels that play beside them, but cannot silence those.
+  const beside = channels.some((c, i) => c.alongside && !isAudible(s, 'channels', i))
+  const notes = s.source !== 'recording' || s.channels.soloed.length > 0 || beside
+  const recorded = s.source !== 'notes' || s.layers.soloed.length > 0
+  return notes ? (recorded ? 'both' : 'notes') : 'recording'
+}
 
 export const selectChannel = (channel: number) =>
   setStudio((s) => (s.channel === channel && s.focus === 'channel' ? {} : { channel, focus: 'channel', block: null, notes: [] }))

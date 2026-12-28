@@ -3,8 +3,15 @@
 ## Unreleased
 
 - A hardware look, which is now the default: brushed metal, knobs, fader caps, lit keys, LED meters and seven-segment displays. It covers every panel and dialog, in black and in silver. The flat look is still there under **View**.
+- <kbd>Space</kbd> pauses, and goes on from the same place. Stop has a button of its own, and <kbd>Shift</kbd>+<kbd>Space</kbd>. It goes back to where playback began, and a second time to the start.
+- The playhead can be picked up by its handle in the ruler of the arrangement, the piano roll and the automation. It lands on the grid, or anywhere with <kbd>Shift</kbd>.
+- A clip of a recorded layer has a **Play** button. A click on its waveform plays from there, and <kbd>Space</kbd> stops it. While the song goes through the clip, a line shows where it is.
+- **View → Reset** brings back the first layout, with an undo.
 - The studio can be built as plain files for a site such as GitHub Pages.
 - Fixed: the arrangement, tracker, piano roll and automation kept an old picture after they scrolled by themselves, so the arrangement could show notes at the playhead that the song was not playing.
+- Fixed: a solo did nothing while **Recording** played, and left the recording on while **Both** played. It now silences every other channel and layer, and is heard whatever plays. The arrangement dims what does not sound.
+- Fixed: **Both** did not play at all.
+- Fixed: <kbd>Space</kbd> pressed the last button that was clicked instead of playing the song.
 - Fixed: the drum step grid stayed on the bar it had played to after **Go to the start**.
 
 ## 0.1.0

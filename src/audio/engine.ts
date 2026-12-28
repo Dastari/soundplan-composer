@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import peakUrl from '~/audio/peak-url'
 import { bankInstruments, secondsOf, urlOf } from '~/model/files'
 import { barAt, barStart, clamp, compile, midiName, timingOf } from '~/model/song'
-import { isAudible, openDoc, setStudio, studio, useStudio, type Loop } from '~/studio/store'
+import { isHeard, openDoc, renderingOf, setStudio, studio, useStudio, type Loop } from '~/studio/store'
 import { LevelTap, MasterTap } from './meters'
 
 export interface TransportState {
@@ -33,10 +33,12 @@ export interface TransportState {
   room: number
   monitor: number
   limiter: 'oversampled' | 'soft ceiling' | null
+  /** One file played by itself: whose Play button started it, the second it began at, and when on the audio clock. */
+  file: { id: string; from: number; at: number } | null
 }
 export const useTransport = create<TransportState>(() => ({
   ...{ playing: false, loading: null, error: null, position: 0, moves: 0, section: null, queued: null, intensity: 1 },
-  ...{ conductor: true, master: 'standard', room: 2.8, monitor: 1, limiter: null },
+  ...{ conductor: true, master: 'standard', room: 2.8, monitor: 1, limiter: null, file: null },
 }))
 const transport = useTransport.getState
 const setTransport = useTransport.setState
@@ -106,6 +108,10 @@ class Engine {
   private timer: ReturnType<typeof setInterval> | undefined
   private token = 0
   private startStep = 0
+  /** Where a pause left the song, and where Stop still goes back to. */
+  private paused: { at: number; start: number } | undefined
+  /** Notes and recorded layers both run, so mutes and solos are enough to go from one to the other. */
+  private both = false
   private channelTaps: LevelTap[] = []
   private layerTaps: LevelTap[] = []
   private held = new Map<string, { release: () => void }>()
@@ -125,8 +131,11 @@ class Engine {
         return
       }
       if (state.doc.instruments !== before.doc.instruments) this.syncInstruments()
-      if (state.channels !== before.channels || state.layers !== before.layers) this.applyMonitor()
-      if (state.source !== before.source && transport().playing) void this.play(this.position())
+      if (state.channels !== before.channels || state.layers !== before.layers || state.source !== before.source) {
+        this.applyMonitor()
+        const { playing, loading } = transport()
+        if ((playing || loading) && !this.both && renderingOf(state) !== renderingOf({ ...before, doc: state.doc })) this.restart()
+      }
       const looped = state.loop !== before.loop || state.loopOn !== before.loopOn
       if (transport().playing && (state.doc !== before.doc || looped)) {
         clearTimeout(this.refreshTimer)
@@ -232,10 +241,10 @@ class Engine {
       const back = found?.hold ?? (found?.repeat ? found.entry : undefined)
       return found && back !== undefined ? { from: song.barSteps[back]!, to: barStart(song, found.exit) } : null
     }
-    const { loop, loopOn, source } = studio()
+    const { loop, loopOn } = studio()
     if (!loopOn) return null
     if (!loop) return { from: 0, to: song.lengthSteps }
-    if (source === 'notes' || !song.source.recording?.length)
+    if (this.rendering === 'notes')
       return { from: clamp(loop.from, 0, song.lengthSteps - 1), to: clamp(loop.to, 1, song.lengthSteps) }
     // Recordings repeat whole bars.
     const from = barAt(song, clamp(loop.from, 0, song.lengthSteps - 1))
@@ -268,17 +277,22 @@ class Engine {
       : { ...song, notes: song.notes.filter((n) => known[n.channel] && has(n.effects?.sample)) }
   }
   private get rendering() {
-    const { source, doc } = studio()
-    return doc.song.recording?.length ? source : 'notes'
+    return this.both && studio().doc.song.recording?.length ? 'both' : renderingOf(studio())
   }
 
+  /** Play, or pause. A paused song goes on from where it was held, in the same section. */
   async toggle() {
-    if (transport().playing || transport().loading) this.stop()
-    else await this.play()
+    const { playing, loading, position, section } = transport()
+    if (playing || loading) return this.pause()
+    const known = studio().doc.song.sections?.some((s) => s.name === section)
+    await this.play(position, known ? section : null)
   }
+  /** Play from a step, or a section from its start unless the step is inside it. */
   async play(from: number = transport().position, section: string | null = null) {
     const token = ++this.token
     this.halt()
+    this.stopFile()
+    this.both = renderingOf(studio()) === 'both'
     setTransport({ error: null, loading: { done: 0, total: 1 }, playing: false, section, queued: null, position: from })
     try {
       await this.start()
@@ -286,7 +300,8 @@ class Engine {
       if (!song || token !== this.token) return
       this.compiled = song
       const part = section ? song.source.sections?.find((s) => s.name === section) : undefined
-      let step = part ? song.barSteps[part.entry]! : clamp(from, 0, song.lengthSteps)
+      const inside = part && from >= song.barSteps[part.entry]! && from < barStart(song, part.exit)
+      let step = part && !inside ? song.barSteps[part.entry]! : clamp(from, 0, song.lengthSteps)
       const loop = this.loopSpan(song)
       if (step >= song.lengthSteps - 1e-6) step = loop?.from ?? 0
       const seconds = song.secondsAt(step)
@@ -302,7 +317,8 @@ class Engine {
       const lead = studio().armed && studio().countIn ? beats * beat : 0
       const at = context.currentTime + 0.06 + lead
       for (let i = 0; i < beats && lead; i++) this.click(at - lead + i * beat, i === 0)
-      this.startStep = step
+      this.startStep = this.paused?.at === from ? this.paused.start : step
+      this.paused = undefined
       this.beginsAt = this.cursor = at
       this.endsAt = Infinity
       this.jump = undefined
@@ -324,25 +340,39 @@ class Engine {
       setTransport({ playing: false, loading: null, error: error instanceof Error ? error.message : String(error) })
     }
   }
+  /** Bring in what was not running, from the same place. */
+  private restart() {
+    const at = this.position()
+    if (transport().playing) this.paused = { at, start: this.startStep }
+    void this.play(at, transport().section)
+  }
   /** Stop and go back to where playback began. Stopping twice goes back to the start. */
   stop(reset = false) {
-    const { playing, loading } = transport()
-    const position = reset || !(playing || loading) ? 0 : playing ? this.startStep : transport().position
+    const { playing, loading, position: at } = transport()
+    const position = reset ? 0 : playing ? this.startStep : (this.paused?.start ?? (loading ? at : 0))
     this.token++
     this.halt()
-    setTransport({ playing: false, loading: null, position, section: null, queued: null })
+    this.paused = undefined
+    // Stopped already, this moves the playhead by hand.
+    setTransport((s) => ({ playing: false, loading: null, position, moves: playing || reset ? s.moves : s.moves + 1, section: null, queued: null }))
   }
+  /** Hold the song where it is. */
   pause() {
-    if (!transport().playing) return
+    const { playing, loading } = transport()
+    if (!playing && !loading) return
     const position = this.position()
+    if (playing) this.paused = { at: position, start: this.startStep }
     this.token++
     this.halt()
-    setTransport({ playing: false, loading: null, position, section: null, queued: null })
+    setTransport({ playing: false, loading: null, position, queued: null })
   }
   seek(step: number) {
     const position = clamp(step, 0, Math.max(0, timingOf(studio().doc.song).lengthSteps - 1))
     if (transport().playing) void this.play(position)
-    else setTransport((s) => ({ position, moves: s.moves + 1 }))
+    else {
+      this.paused = undefined
+      setTransport((s) => ({ position, moves: s.moves + 1, section: null }))
+    }
   }
   private halt() {
     clearInterval(this.timer)
@@ -474,15 +504,16 @@ class Engine {
     this[list] = taps
   }
   private applyMonitor(at_once = false) {
-    const { channels, layers } = studio()
+    const state = studio()
     const now = this.context?.currentTime ?? 0
     this.deck?.song.channels.forEach((_, i) => {
-      if (at_once) this.deck!.tap(i).gain.value = isAudible(channels, i) ? 1 : 0
-      else this.deck!.audible(i, isAudible(channels, i))
+      if (at_once) this.deck!.tap(i).gain.value = isHeard(state, 'channels', i) ? 1 : 0
+      else this.deck!.audible(i, isHeard(state, 'channels', i))
     })
-    if (this.player)
+    // Recorded layers have a level to set once they are started.
+    if (this.layerTaps.length)
       this.playerScore?.recording?.forEach((_, i) =>
-        this.player!.tap(i).gain.setTargetAtTime(isAudible(layers, i) ? 1 : 0, now, 0.006),
+        this.player!.tap(i).gain.setTargetAtTime(isHeard(state, 'layers', i) ? 1 : 0, now, 0.006),
       )
   }
   /** Take an edit into the running song. */
@@ -749,6 +780,7 @@ class Engine {
     if (this.deck) this.retire(this.deck, options.overlap)
     this.deck = undefined
     const at = old.transitionTo(next, { ...options, intensity: this.level / 3 })
+    this.both = false
     this.adopting = true
     openDoc(doc, { ...meta, source: 'recording' })
     this.adopting = false
@@ -901,20 +933,35 @@ class Engine {
     return job
   }
   private preview: AudioBufferSourceNode | undefined
-  async playFile(file: string, options: { offset?: number; seconds?: number; gain?: number; rate?: number } = {}) {
-    await this.start()
-    const context = this.context!
-    const buffer = await this.decode(file)
+  async playFile(file: string, options: { id?: string; offset?: number; seconds?: number; gain?: number } = {}) {
     this.stopFile()
+    const playing = { id: options.id ?? file, from: options.offset ?? 0, at: Infinity }
+    setTransport({ file: playing })
+    const ours = () => transport().file === playing
+    let buffer: AudioBuffer
+    try {
+      await this.start()
+      buffer = await this.decode(file)
+    } catch (error) {
+      if (ours()) setTransport({ file: null, error: error instanceof Error ? error.message : String(error) })
+      return
+    }
+    if (!ours()) return
+    const context = this.context!
     const source = context.createBufferSource()
     const gain = context.createGain()
     source.buffer = buffer
-    source.playbackRate.value = options.rate ?? 1
     gain.gain.value = options.gain ?? 1
     source.connect(gain).connect(this.recordings)
-    source.start(0, options.offset ?? 0, options.seconds)
+    source.onended = () => this.preview === source && this.stopFile()
+    source.start(0, playing.from, options.seconds)
     this.preview = source
-    return buffer
+    playing.at = context.currentTime
+  }
+  /** The second of the file now being heard. */
+  fileAt() {
+    const { file } = transport()
+    return file && this.context ? file.from + Math.max(0, this.context.currentTime - this.latency - file.at) : 0
   }
   stopFile() {
     try {
@@ -923,6 +970,7 @@ class Engine {
       // Already over.
     }
     this.preview = undefined
+    if (transport().file) setTransport({ file: null })
   }
 
   // ---- Meters ------------------------------------------------------------------------------------

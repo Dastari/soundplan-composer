@@ -7,7 +7,7 @@ test('fits a phone, and plays there', async ({ studio: page }) => {
   const play = page.getByRole('button', { name: 'Play', exact: true })
   await expect(play).toBeInViewport()
   await play.click()
-  await expect(page.getByRole('button', { name: 'Stop', exact: true }).first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 20_000 })
 })
 
 test('reaches every menu and workspace on a phone', async ({ studio: page }) => {

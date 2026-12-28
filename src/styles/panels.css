@@ -212,13 +212,42 @@
     pointer-events: none;
     will-change: transform;
   }
-  .playhead::before {
+  /* Taller than wide it would cover the ends of the loop, which are picked up below it. */
+  .playhead-grip {
+    position: absolute;
+    top: 0;
+    left: -9px;
+    width: 19px;
+    height: 0.875rem;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+  .playhead-grip:active {
+    cursor: grabbing;
+  }
+  .playhead-grip::before {
     content: '';
     position: absolute;
     top: 0;
-    left: -4px;
-    border: 4.5px solid transparent;
-    border-top: 6px solid var(--accent);
+    left: 3px;
+    width: 13px;
+    height: 10px;
+    background: var(--accent);
+    clip-path: polygon(0 0, 100% 0, 100% 25%, 50% 100%, 0 25%);
+  }
+  .playhead-grip:hover::before {
+    background: color-mix(in oklab, var(--accent), var(--fg) 30%);
+  }
+  @media (pointer: coarse) {
+    .playhead-grip {
+      left: -17px;
+      width: 35px;
+      height: 1.5rem;
+    }
+    .playhead-grip::before {
+      left: 11px;
+    }
   }
 
   @container studio-panel (max-width: 34rem) {
@@ -1096,6 +1125,19 @@
   .clip-wave {
     height: 8rem;
     touch-action: none;
+  }
+  .clip-line {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    z-index: 1;
+    width: 2px;
+    background: var(--fg);
+    pointer-events: none;
+  }
+  /* Both words fit, so the buttons beside it stay where they are. */
+  .clip-play {
+    min-width: 4.75rem;
   }
   .takes {
     display: grid;

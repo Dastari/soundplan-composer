@@ -13,7 +13,7 @@ import { IconCopy, IconFileAudio, IconPlay, IconPlus, IconStop, IconTrash, IconU
 import { selectLayer, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { importFiles } from '~/studio/transfer'
 import { Num, Prop, PropNum } from '~/ui/bits'
-import { Canvas, drag } from '~/ui/canvas'
+import { Canvas, drag, useFrame } from '~/ui/canvas'
 import { LevelBar } from '~/ui/meter'
 import { partVar } from '~/ui/theme'
 import { LayerGroup } from './inspector'
@@ -121,6 +121,8 @@ function ClipStrip({ clips, at, colour }: { clips: readonly Clip[]; at: number; 
   const song = useSong()
   const timing = timingOf(song)
   const share = (step: number) => `${(Math.min(step, timing.lengthSteps) / timing.lengthSteps) * 100}%`
+  const line = useRef<HTMLDivElement>(null)
+  useFrame(() => line.current?.style.setProperty('left', share(engine.position())))
   return (
     <div className="clip-strip" role="group" aria-label="Clips" style={{ '--part': partVar(colour) } as CSSProperties}>
       {clips.map((c, i) => (
@@ -135,6 +137,7 @@ function ClipStrip({ clips, at, colour }: { clips: readonly Clip[]; at: number; 
           {nameOf(c.file)}
         </button>
       ))}
+      <div ref={line} className="clip-line" aria-hidden />
     </div>
   )
 }
@@ -154,12 +157,29 @@ function ClipEditor({ clip, index, colour }: { clip: Clip; index: number; colour
   const bar = barAt(timing, clip.step)
   const beat = timing.beatAt(clip.step)
   const inBar = (clip.step - barStart(timing, bar)) / beat + 1
+  const id = `clip-${layer}-${index}`
+  const playing = useTransport((s) => s.file?.id === id)
+  // Another clip, or another panel, ends it.
+  useEffect(() => () => void (useTransport.getState().file?.id === id && engine.stopFile()), [id])
+  /** The clip by itself, from a second of its file. */
+  const hear = (from = clip.offset ?? 0) => {
+    engine.pause()
+    void engine.playFile(clip.file, { id, offset: from, gain: clip.gain ?? 1, seconds: (clip.offset ?? 0) + clipSeconds(clip) - from })
+  }
   return (
     <Device
       wide
       title={nameOf(clip.file)}
       end={
         <span className="bar-buttons">
+          <Button
+            {...{ size: 'sm', icon: playing ? <IconStop /> : <IconPlay />, className: 'clip-play' }}
+            {...(failed ? { disabledReason: 'This audio is not in this browser' } : {})}
+            aria-label={playing ? 'Stop clip' : 'Play clip'}
+            onClick={() => (playing ? engine.stopFile() : hear())}
+          >
+            {playing ? 'Stop' : 'Play'}
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => cutClip(layer, index, studio().cursor.step)}>
             Split at the cursor
           </Button>
@@ -168,7 +188,7 @@ function ClipEditor({ clip, index, colour }: { clip: Clip; index: number; colour
         </span>
       }
     >
-      <ClipWave {...{ clip, buffer, failed, colour }} />
+      <ClipWave {...{ clip, buffer, failed, colour, playing }} onHear={hear} />
       <div className="device-props">
         <Prop label="Starts at">
           <Num {...{ label: 'Bar', value: bar + 1, min: 1, max: song.loopBars, unit: 'bar' }} onChange={(v) => v && editClip('Move clip', (c) => void (c.step = barStart(timing, Math.round(v) - 1) + (inBar - 1) * beat), 'bar')} />
@@ -202,7 +222,7 @@ function ClipEditor({ clip, index, colour }: { clip: Clip; index: number; colour
 }
 
 /** The whole file, with the part that plays lit and the score's bars over it. */
-function ClipWave({ clip, buffer, failed, colour }: { clip: Clip; buffer: AudioBuffer | null; failed: boolean; colour: number }) {
+function ClipWave({ clip, buffer, failed, colour, playing, onHear }: { clip: Clip; buffer: AudioBuffer | null; failed: boolean; colour: number; playing: boolean; onHear: (from: number) => void }) {
   const song = useSong()
   const timing = timingOf(song)
   const box = useRef<HTMLDivElement>(null)
@@ -210,6 +230,14 @@ function ClipWave({ clip, buffer, failed, colour }: { clip: Clip; buffer: AudioB
   const offset = clip.offset ?? 0
   const length = clipSeconds(clip)
   const start = timing.secondsAt(clip.step)
+  // Where the clip is heard: by itself, or as the song goes through it.
+  const line = useRef<HTMLDivElement>(null)
+  useFrame(() => {
+    if (!buffer || !line.current) return
+    const at = playing ? engine.fileAt() : timing.secondsAt(engine.position()) - start + offset
+    line.current.style.left = `${(at / buffer.duration) * 100}%`
+    line.current.style.visibility = playing || (at > offset - 1e-3 && at < offset + length) ? 'visible' : 'hidden'
+  })
   const grip = (e: { clientX: number }) => {
     if (!buffer) return null
     const rect = box.current!.getBoundingClientRect()
@@ -231,8 +259,11 @@ function ClipWave({ clip, buffer, failed, colour }: { clip: Clip; buffer: AudioB
       onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
         const from = grip(e)
         if (e.button !== 0 || !from || !buffer) return
-        const { part, rect } = from
+        const { part, rect, seconds } = from
+        let moved = false
         drag(e, (m) => {
+          moved ||= Math.abs(m.clientX - e.clientX) > 3
+          if (!moved) return
           const by = ((m.clientX - e.clientX) / rect.width) * buffer.duration
           if (part === 'end') editClip('Trim clip', (c) => void (c.frames = Math.round(clamp(length + by, 0.02, buffer.duration - offset) * FRAMES)), 'drag-end')
           else editClip('Slip clip', (c) => {
@@ -240,7 +271,7 @@ function ClipWave({ clip, buffer, failed, colour }: { clip: Clip; buffer: AudioB
             slipClip(c, to)
             c.frames = Math.round(Math.min(length, buffer.duration - to) * FRAMES)
           }, 'drag-slip')
-        })
+        }, () => !moved && part === 'body' && onHear(seconds))
       }}
     >
       <Canvas
@@ -312,27 +343,22 @@ function ClipWave({ clip, buffer, failed, colour }: { clip: Clip; buffer: AudioB
           g.fillRect(Math.round(b) - 1.5, 0, 1.5, height)
         }}
       />
+      <div ref={line} className="clip-line" aria-hidden />
     </div>
   )
 }
 
 /** The main performance and the others that repeats go through in turn. */
 function Takes({ clip }: { clip: Clip }) {
-  const [playing, setPlaying] = useState<number | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const playing = useTransport((s) => s.file?.id)
+  const idOf = (i: number) => `take-${i}-${clip.file}`
+  useEffect(() => () => void (useTransport.getState().file?.id.startsWith('take-') && engine.stopFile()), [clip.file])
   const takes = [{ file: clip.file, offset: clip.offset, gain: clip.gain }, ...(clip.takes ?? [])]
   const hear = (i: number) => {
-    clearTimeout(timer.current)
-    if (playing === i) {
-      engine.stopFile()
-      return setPlaying(null)
-    }
+    if (playing === idOf(i)) return engine.stopFile()
     const { file, offset = 0, gain = 1 } = takes[i]!
-    const seconds = clipSeconds(clip)
-    setPlaying(i)
-    void engine.playFile(file, { offset, gain, seconds })
-    timer.current = setTimeout(() => setPlaying(null), seconds * 1000)
+    engine.pause()
+    void engine.playFile(file, { id: idOf(i), offset, gain, seconds: clipSeconds(clip) })
   }
   return (
     <Device
@@ -349,7 +375,7 @@ function Takes({ clip }: { clip: Clip }) {
       <ul className="takes">
         {takes.map((take, i) => (
           <li key={i}>
-            <Button {...{ size: 'sm', variant: 'ghost', icon: playing === i ? <IconStop /> : <IconPlay /> }} aria-label={`${playing === i ? 'Stop' : 'Hear'} performance ${i + 1}`} onClick={() => hear(i)} />
+            <Button {...{ size: 'sm', variant: 'ghost', icon: playing === idOf(i) ? <IconStop /> : <IconPlay /> }} aria-label={`${playing === idOf(i) ? 'Stop' : 'Hear'} performance ${i + 1}`} onClick={() => hear(i)} />
             <span className="takes-name">
               <IconFileAudio size="sm" />
               {nameOf(take.file)}
