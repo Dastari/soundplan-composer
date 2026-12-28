@@ -337,6 +337,8 @@ function Steps({ kit, channel, index }: { kit: PadNames; channel: SongChannel; i
     const inside = position >= from && position < to
     head.current?.style.setProperty('--at', inside ? String((position - from) / (size * cells)) : '-1')
   }, playing)
+  // While stopped it shows the bar the song is moved to, so "Go to the start" brings back the first one.
+  useEffect(() => useTransport.subscribe((now, before) => now.moves !== before.moves && setBar(barAt(timing, now.position))), [timing])
   const go = (next: number) => {
     const b = clamp(next, 0, last)
     setBar(b)

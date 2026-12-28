@@ -21,6 +21,8 @@ export interface TransportState {
   error: string | null
   /** Where playback starts next, in steps. */
   position: number
+  /** Counts the moves by hand while stopped, so one to the same place still shows. */
+  moves: number
   section: string | null
   queued: string | null
   /** Manual intensity, 0–1. */
@@ -33,7 +35,7 @@ export interface TransportState {
   limiter: 'oversampled' | 'soft ceiling' | null
 }
 export const useTransport = create<TransportState>(() => ({
-  ...{ playing: false, loading: null, error: null, position: 0, section: null, queued: null, intensity: 1 },
+  ...{ playing: false, loading: null, error: null, position: 0, moves: 0, section: null, queued: null, intensity: 1 },
   ...{ conductor: true, master: 'standard', room: 2.8, monitor: 1, limiter: null },
 }))
 const transport = useTransport.getState
@@ -340,7 +342,7 @@ class Engine {
   seek(step: number) {
     const position = clamp(step, 0, Math.max(0, timingOf(studio().doc.song).lengthSteps - 1))
     if (transport().playing) void this.play(position)
-    else setTransport({ position })
+    else setTransport((s) => ({ position, moves: s.moves + 1 }))
   }
   private halt() {
     clearInterval(this.timer)

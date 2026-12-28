@@ -97,6 +97,10 @@ test('plays a drum kit by pad, and writes a beat on its grid', async ({ studio: 
   await page.keyboard.press('Enter')
   await expect(page.locator('.step[data-on]')).toHaveCount(4)
   // Pads record, from the keys printed on them and from a click.
+  // At 40 BPM a bar lasts six seconds, so both hits fall in the first one on a slow machine too.
+  const tempo = page.locator('.display-cell[data-cell="tempo"]').getByRole('textbox')
+  await tempo.fill('40')
+  await tempo.press('Enter')
   await record(page).click()
   await expect.poll(() => step(page), { timeout: 15_000 }).toBeGreaterThan(0.02)
   await page.keyboard.press('KeyZ')
@@ -104,7 +108,11 @@ test('plays a drum kit by pad, and writes a beat on its grid', async ({ studio: 
   await page.getByRole('button', { name: 'Snare, D2' }).click()
   await page.waitForTimeout(300)
   await stop(page)
+  // The grid comes back to the first bar, however far the song had played.
+  await page.getByRole('button', { name: 'Bar after' }).click()
+  await page.getByRole('button', { name: 'Bar after' }).click()
   await page.getByRole('button', { name: 'Go to the start' }).click()
+  await expect(page.locator('.steps-bar')).toContainText('Bar 1 of')
   await expect(cell('Kick').and(page.locator('[data-on]'))).toHaveCount(1)
   await expect(cell('Snare').and(page.locator('[data-on]'))).toHaveCount(1)
 })
