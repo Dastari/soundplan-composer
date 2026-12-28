@@ -20,7 +20,7 @@ import { editSong, gesture, isHeard, selectChannel, selectLayer, setStudio, stud
 import { showPanel } from '~/studio/ui-state'
 import { Num, PanelBar } from '~/ui/bits'
 import { drag, gloss, type Draw } from '~/ui/canvas'
-import { Knob, levelCurve, showLevel } from '~/ui/dial'
+import { DialValue, Knob, levelCurve, showLevel } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
 import { Playhead } from '~/ui/playhead'
 import { partColour, partSoft, partVar, useTheme, type Theme } from '~/ui/theme'
@@ -853,6 +853,7 @@ function Head({
     own
       ? editChannel('Change level', (c) => void (c.vol = v), 'vol', row.index)
       : editSong('Change level', (d) => void (d.recording![row.index]!.gain = v), 'layer-gain-' + row.index)
+  const dial = { label: `${name} level`, value: level, min: 0, max: 2, step: 0.005, reset: own ? 0.7 : 1, format: showLevel, onChange: setLevel }
   return (
     <div
       className="arrange-head"
@@ -862,7 +863,7 @@ function Head({
       style={{ height: rowHeight, '--part': partVar(own ? hueOf(song, row.index) : i) } as CSSProperties}
       onDoubleClick={() => showPanel(own ? 'instrument' : 'recording')}
       onPointerDown={(e) => {
-        if (e.button !== 0 || (e.target as Element).closest('button:not(.arrange-name),[role="slider"]')) return
+        if (e.button !== 0 || (e.target as Element).closest('button:not(.arrange-name),[role="slider"],.arrange-value')) return
         select()
         if (!own || e.pointerType === 'touch') return
         const { clientY } = e
@@ -882,8 +883,8 @@ function Head({
           <span className="arrange-level">
             <LevelBar {...{ live: playing, label: `${name} level`, orientation: 'horizontal' }} read={() => engine.levelOf(row.kind, row.index)} />
           </span>
-          <span className="arrange-value">{showLevel(level)}</span>
-          <Knob {...{ label: `${name} level`, value: level, min: 0, max: 2, step: 0.005, reset: own ? 0.7 : 1, curve: levelCurve, format: showLevel, caption: false, colour: 'var(--part)' }} onChange={setLevel} />
+          <DialValue {...dial} className="arrange-value" />
+          <Knob {...dial} {...{ curve: levelCurve, caption: false, colour: 'var(--part)' }} />
         </>
       )}
     </div>

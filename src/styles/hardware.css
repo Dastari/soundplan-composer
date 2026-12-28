@@ -661,7 +661,8 @@
       .display-time::before {
         content: '88:88.8';
       }
-      .display-cell[data-cell='tempo'] input {
+      .display-cell[data-cell='tempo'] input,
+      .display-cell[data-cell='meter'] .display-value {
         font-family: 'DSEG7 Classic', var(--font-mono);
         font-size: 0.8125rem;
         letter-spacing: 0;

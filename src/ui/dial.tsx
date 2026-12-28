@@ -1,8 +1,9 @@
 // A rotary control and a channel fader. Both are sliders to assistive technology and to the keyboard.
 import { Tooltip } from 'glass-ux/tooltip'
-import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
 import { clamp } from '~/model/song'
 import { drag } from './canvas'
+import { parseEntry } from './entry'
 
 export interface DialProps {
   label: string
@@ -86,15 +87,89 @@ const arc = (a: number, b: number) => {
   const [low, high] = a < b ? [a, b] : [b, a]
   return `M ${point(low, 12.5)} A 12.5 12.5 0 ${high - low > 180 ? 1 : 0} 1 ${point(high, 12.5)}`
 }
+/** The value in words. A double-click, or Enter on its dial, makes room to type another. */
+export function DialValue({
+  className,
+  typing,
+  onTyping,
+  dial,
+  ...props
+}: DialProps & { className: string; typing?: boolean; onTyping?: (on: boolean) => void; dial?: RefObject<HTMLElement | null> }) {
+  const { label, value, format = String, onChange, disabledReason } = props
+  const [own, setOwn] = useState(false)
+  const open = (typing ?? own) && disabledReason === undefined
+  const show = onTyping ?? setOwn
+  const left = useRef(false)
+  const finish = (text: string) => {
+    if (left.current) return
+    left.current = true
+    const next = parseEntry(text, { ...props, format })
+    if (next !== undefined && text !== format(value) && next !== value) onChange(next)
+    show(false)
+  }
+  return (
+    <span
+      className={`dial-text ${className}`}
+      data-typing={open || undefined}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        if (disabledReason !== undefined) return
+        left.current = false
+        show(true)
+      }}
+    >
+      <span aria-hidden>{format(value)}</span>
+      {open && (
+        <input
+          autoFocus
+          aria-label={label}
+          defaultValue={format(value)}
+          spellCheck={false}
+          autoComplete="off"
+          onFocus={(event) => {
+            left.current = false
+            event.currentTarget.select()
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onBlur={(event) => finish(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            event.stopPropagation()
+            if (event.key === 'Escape') {
+              left.current = true
+              show(false)
+            } else if (event.key === 'Enter') finish(event.currentTarget.value)
+            else return
+            dial?.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+    </span>
+  )
+}
 export function Knob(props: DialProps & { caption?: boolean; colour?: string }) {
   const { label, value, min, max, origin = min, format = String, caption = true, colour, curve, disabledReason } = props
   const { position, handlers } = useDial(props)
   const angle = -SWEEP / 2 + position * SWEEP
+  const [typing, setTyping] = useState(false)
+  const dial = useRef<HTMLSpanElement>(null)
   const zero = -SWEEP / 2 + clamp(curve ? curve.to(origin) : (origin - min) / (max - min), 0, 1) * SWEEP
   return (
     <span className="knob" data-disabled={disabledReason !== undefined || undefined}>
       <Tooltip content={disabledReason ?? `${label} ${format(value)}`}>
-        <span className="knob-dial" {...aria(props)} {...handlers} style={colour ? ({ '--dial': colour } as CSSProperties) : undefined}>
+        <span
+          ref={dial}
+          className="knob-dial"
+          {...aria(props)}
+          {...handlers}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && caption && disabledReason === undefined) {
+              event.preventDefault()
+              setTyping(true)
+            } else handlers.onKeyDown?.(event)
+          }}
+          style={colour ? ({ '--dial': colour } as CSSProperties) : undefined}
+        >
           <svg viewBox="0 0 32 32" aria-hidden>
             <path className="knob-track" d={arc(-SWEEP / 2, SWEEP / 2)} />
             {Math.abs(angle - zero) > 0.5 && <path className="knob-value" d={arc(zero, angle)} />}
@@ -108,9 +183,7 @@ export function Knob(props: DialProps & { caption?: boolean; colour?: string }) 
           <span className="knob-label" aria-hidden>
             {label}
           </span>
-          <span className="knob-text" aria-hidden>
-            {format(value)}
-          </span>
+          <DialValue {...props} className="knob-text" typing={typing} onTyping={setTyping} dial={dial} />
         </>
       )}
     </span>

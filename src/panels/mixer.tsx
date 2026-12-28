@@ -14,7 +14,7 @@ import { showPanel } from '~/studio/ui-state'
 import { Num, PanelBar, Prop, PropNum } from '~/ui/bits'
 import { Canvas, useFrame, type Draw } from '~/ui/canvas'
 import { Chain } from '~/ui/chain'
-import { Fader, Knob, levelCurve, showLevel, showPan, showPercent } from '~/ui/dial'
+import { DialValue, Fader, Knob, levelCurve, showLevel, showPan, showPercent } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
 import { partVar, type Theme } from '~/ui/theme'
 import { AddPart } from './arrange'
@@ -127,7 +127,10 @@ function ChannelStrip({ channel, index, playing }: { channel: SongChannel; index
       }
       foot={
         <>
-          <span className="strip-value">{showLevel(channel.vol)}</span>
+          <DialValue
+            {...{ className: 'strip-value', label: `${name} level`, value: channel.vol, min: 0, max: 2, step: 0.005, reset: 0.7, format: showLevel }}
+            onChange={(v) => change('Change level', (c) => void (c.vol = v), 'vol')}
+          />
           <Select
             {...{ size: 'sm', width: 'full' }}
             aria-label={`${name} output`}
@@ -236,7 +239,11 @@ function LayerStrip({ layer, index, colour, playing }: { layer: Layer; index: nu
       }
       foot={
         <>
-          <span className="strip-value">{showLevel(level)}</span>
+          <DialValue
+            {...{ className: 'strip-value', label: `${layer.name} level`, value: level, min: 0, max: 2, step: 0.005, reset: 1, format: showLevel }}
+            {...(drawn.includes('gain') ? { disabledReason: 'The level follows its automation' } : {})}
+            onChange={(v) => change('Change level', (l) => void (l.gain = v), 'gain')}
+          />
           <span className="strip-note">Recording</span>
         </>
       }
@@ -287,7 +294,10 @@ function BusStrip({ name }: { name: string }) {
       }
       foot={
         <>
-          <span className="strip-value">{showLevel(bus.gain)}</span>
+          <DialValue
+            {...{ className: 'strip-value', label: `Bus ${name} level`, value: bus.gain, min: 0, max: 2, step: 0.005, reset: 1, format: showLevel }}
+            onChange={(v) => change('Change level', (b) => void (b.gain = v), 'gain')}
+          />
           <Button
             {...{ size: 'sm', variant: 'ghost', icon: <IconTrash />, tooltip: `Delete bus ${name}` }}
             aria-label={`Delete bus ${name}`}

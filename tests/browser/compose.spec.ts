@@ -125,3 +125,41 @@ test('plans an encounter that Soundplan accepts', async ({ studio: page }) => {
   await expect(page.getByRole('button', { name: /Crash/ }).first()).toBeVisible()
   await expect(page.locator('.studio-status')).not.toContainText(/error/i)
 })
+
+test('types the value of a dial and of a fader', async ({ studio: page }) => {
+  // In the arrangement, where a double-click beside the value opens the instrument.
+  const head = page.locator('.arrange-head').first()
+  const value = head.locator('.arrange-value')
+  const level = head.getByRole('slider')
+  const type = async (text: string, key = 'Enter') => {
+    await value.dblclick()
+    await expect(value.getByRole('textbox')).toBeFocused()
+    await page.keyboard.type(text)
+    await page.keyboard.press(key)
+    await expect(value.getByRole('textbox')).toHaveCount(0)
+  }
+  const place = await head.boundingBox()
+  const before = await level.getAttribute('aria-valuenow')
+  await type('-6 dB')
+  await expect(level).toHaveAttribute('aria-valuenow', '0.50119')
+  await expect(value).toHaveText('−6.0 dB')
+  await type('2', 'Escape')
+  await type('loud')
+  await expect(level).toHaveAttribute('aria-valuenow', '0.50119')
+  await page.keyboard.press('Control+z')
+  await expect(level).toHaveAttribute('aria-valuenow', before!)
+  await type('99')
+  await expect(level).toHaveAttribute('aria-valuenow', '2')
+  expect(await head.boundingBox()).toEqual(place)
+
+  // A synth's dials, by mouse and by keyboard. The dial keeps the focus.
+  await workspace(page, 'Sound')
+  await page.getByRole('combobox', { name: 'Sound', exact: true }).click()
+  await page.getByRole('option', { name: 'Subtractive' }).click()
+  const cutoff = page.getByRole('slider', { name: 'Cutoff' })
+  await cutoff.press('Enter')
+  await page.keyboard.type('1.20 kHz')
+  await page.keyboard.press('Enter')
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '1.20 kHz')
+  await expect(cutoff).toBeFocused()
+})
