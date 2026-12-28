@@ -3,7 +3,7 @@ import { toast } from 'glass-ux/toast'
 import type { InstrumentMap, SongSource } from 'soundplan'
 import { create } from 'zustand'
 import {
-  addAsset, assetOf, bankFiles, decodePeaks, encodePeaks, filesOf, forgetAsset, loadBank, loadDemos, measurePeaks, newId, peaksOf, setPeaks,
+  addAsset, assetOf, bankFiles, decodePeaks, encodePeaks, filesOf, forgetAsset, loadBank, loadDemos, measurePeaks, newId, peaksOf, setPeaks, site,
   type Asset, type DemoInfo,
 } from '~/model/files'
 import { blankSong, slug, type Doc } from '~/model/song'
@@ -38,7 +38,7 @@ interface DemoFile {
   peaks: Record<string, string>
 }
 export async function readDemo(id: string) {
-  const response = await fetch(`/demos/${id}.json`)
+  const response = await fetch(site(`demos/${id}.json`))
   if (!response.ok) throw Error('Could not load the demo')
   const demo = (await response.json()) as DemoFile
   for (const [file, text] of Object.entries(demo.peaks)) setPeaks(file, decodePeaks(text))

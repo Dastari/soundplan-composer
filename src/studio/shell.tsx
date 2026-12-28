@@ -7,6 +7,7 @@ import { Spinner } from 'glass-ux/spinner'
 import { StatusBar } from 'glass-ux/status-bar'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { engine, useTransport } from '~/audio/engine'
+import { site } from '~/model/files'
 import { findProblems } from '~/model/validate'
 import { DialogHost } from '~/dialogs/host'
 import { ActionRegistry } from './actions'
@@ -205,7 +206,7 @@ export function Studio() {
     <div className="studio" {...drop.handlers}>
       <ActionRegistry />
       <header className="studio-top">
-        <img src="/icon.svg" alt="" className="studio-mark" />
+        <img src={site('icon.svg')} alt="" className="studio-mark" />
         <h1 className="sr-only">Soundplan Composer</h1>
         <div className="studio-menus">
           <StudioMenus />

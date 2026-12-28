@@ -41,12 +41,15 @@ async function json<T>(path: string): Promise<T> {
   return response.json() as Promise<T>
 }
 
+/** Where a file of the site is served. The studio may live below the root, as it does on GitHub Pages. */
+export const site = (path: string) => import.meta.env.BASE_URL + path
+
 let bank: Promise<void> | undefined
 export const loadBank = () =>
   (bank ??= (async () => {
     const [instruments, ledger] = await Promise.all([
-      json<InstrumentMap>('/bank/instruments.json'),
-      json<{ file: string; seconds: number }[]>('/bank/ledger.json'),
+      json<InstrumentMap>(site('bank/instruments.json')),
+      json<{ file: string; seconds: number }[]>(site('bank/ledger.json')),
     ])
     bankInstruments = instruments
     for (const { file, seconds } of ledger) {
@@ -55,7 +58,7 @@ export const loadBank = () =>
     }
   })())
 
-export const loadDemos = () => json<DemoInfo[]>('/demos/index.json')
+export const loadDemos = () => json<DemoInfo[]>(site('demos/index.json'))
 
 /** Counts changes to the imported files, for lists of them. */
 export const useAssetVersion = create<number>(() => 0)
@@ -77,7 +80,7 @@ export function addAsset(asset: Asset) {
 }
 export const assetOf = (file: string): Asset | undefined => assets.get(file)
 export const urlOf = (file: string) =>
-  assets.get(file)?.url ?? (bankFiles.has(file) ? '/bank/' : '/demos/audio/') + encodeURIComponent(file)
+  assets.get(file)?.url ?? site(bankFiles.has(file) ? 'bank/' : 'demos/audio/') + encodeURIComponent(file)
 
 export const setPeaks = (file: string, value: Peaks) => void peaks.set(file, value)
 export const peaksOf = (file: string) => peaks.get(file)

@@ -7,7 +7,7 @@ export const test = base.extend<{ studio: Page }>({
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`))
-    await page.goto('/')
+    await page.goto('./')
     await expect(page.locator('.studio')).toBeVisible({ timeout: 20_000 })
     await use(page)
     expect(errors).toEqual([])

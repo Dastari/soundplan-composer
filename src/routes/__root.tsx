@@ -7,6 +7,7 @@ import { PaletteProvider } from 'glass-ux/command-palette'
 import { KeymapProvider, type Keymap } from 'glass-ux/keymap'
 import { Toaster } from 'glass-ux/toast'
 import { TooltipProvider } from 'glass-ux/tooltip'
+import { site } from '~/model/files'
 import { lookBootScript } from '~/studio/look'
 import styles from '~/styles.css?url'
 
@@ -37,7 +38,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: 'stylesheet', href: styles },
-      { rel: 'icon', type: 'image/svg+xml', href: '/icon.svg' },
+      { rel: 'icon', type: 'image/svg+xml', href: site('icon.svg') },
     ],
   }),
   component: Root,

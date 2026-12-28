@@ -5,42 +5,41 @@ const look = (page: Page) => page.evaluate(() => document.documentElement.datase
 /** The background of a part of the page, which says which of the looks has drawn it. */
 const paint = (page: Page, selector: string) => page.locator(selector).first().evaluate((e) => getComputedStyle(e).backgroundImage)
 
-test('the hardware look is an option that lasts, and the flat one comes back as it was', async ({ studio }) => {
+test('opens in the hardware look, and the flat one is a choice that lasts', async ({ studio }) => {
   await workspace(studio, 'Mix')
   await expect(studio.locator('.strip').first()).toBeVisible()
-  expect(await look(studio)).toBe('flat')
-  const flat = await paint(studio, '.fader-cap')
-  await expect(studio.locator('.knob-cap').first()).toBeHidden()
+  expect(await look(studio)).toBe('hardware')
+  const metal = await paint(studio, '.fader-cap')
+  await expect(studio.locator('.knob-cap').first()).toBeVisible()
 
   await studio.getByRole('menuitem', { name: 'View', exact: true }).click()
-  await studio.getByRole('menuitemradio', { name: 'Hardware' }).click()
-  expect(await look(studio)).toBe('hardware')
-  expect(await paint(studio, '.fader-cap')).not.toBe(flat)
-  await expect(studio.locator('.knob-cap').first()).toBeVisible()
+  await studio.getByRole('menuitemradio', { name: 'Flat' }).click()
+  expect(await look(studio)).toBe('flat')
+  expect(await paint(studio, '.fader-cap')).not.toBe(metal)
+  await expect(studio.locator('.knob-cap').first()).toBeHidden()
 
   // It is set by the time the page has a body, so a reload never flashes the other look.
   await studio.addInitScript(() => {
     new MutationObserver((_, watch) => {
       if (!document.body) return
-      Object.assign(window, { lookAtStart: document.documentElement.dataset.look })
+      Object.assign(window, { lookAtStart: document.documentElement.dataset.look ?? 'flat' })
       watch.disconnect()
     }).observe(document, { childList: true, subtree: true })
   })
   await studio.reload()
-  expect(await studio.evaluate(() => (window as { lookAtStart?: string }).lookAtStart)).toBe('hardware')
+  expect(await studio.evaluate(() => (window as { lookAtStart?: string }).lookAtStart)).toBe('flat')
   await expect(studio.locator('.studio')).toBeVisible()
 
   await menu(studio, 'View', /Appearance/)
-  await studio.getByRole('dialog').getByRole('button', { name: 'Flat', exact: true }).click()
+  await studio.getByRole('dialog').getByRole('button', { name: 'Hardware', exact: true }).click()
   await studio.keyboard.press('Escape')
-  expect(await look(studio)).toBe('flat')
+  expect(await look(studio)).toBe('hardware')
   await workspace(studio, 'Mix')
-  expect(await paint(studio, '.fader-cap')).toBe(flat)
+  expect(await paint(studio, '.fader-cap')).toBe(metal)
 })
 
-test('knobs and faders of the hardware look point at their value', async ({ studio }) => {
+test('knobs of the hardware look point at their value', async ({ studio }) => {
   await workspace(studio, 'Mix')
-  await studio.evaluate(() => (document.documentElement.dataset.look = 'hardware'))
   const knob = studio.getByRole('slider', { name: /pan/i }).first()
   const turn = () => studio.locator('.strip-pan .knob-cap').first().evaluate((e) => parseFloat(getComputedStyle(e).rotate) || 0)
   await knob.focus()

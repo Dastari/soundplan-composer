@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- A hardware look beside the flat one, under **View**: brushed metal, knobs, fader caps, lit keys, LED meters and seven-segment displays. It covers every panel and dialog, in black and in silver.
+- A hardware look, which is now the default: brushed metal, knobs, fader caps, lit keys, LED meters and seven-segment displays. It covers every panel and dialog, in black and in silver. The flat look is still there under **View**.
+- The studio can be built as plain files for a site such as GitHub Pages.
 - Fixed: the arrangement, tracker, piano roll and automation kept an old picture after they scrolled by themselves, so the arrangement could show notes at the playhead that the song was not playing.
 - Fixed: the drum step grid stayed on the bar it had played to after **Go to the start**.
 

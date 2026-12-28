@@ -2,7 +2,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { SampleBank } from 'soundplan'
 import type { InstrumentMap, SongSource } from 'soundplan'
-import { bankFiles, bankInstruments, urlOf } from './files'
+import { bankFiles, bankInstruments, site, urlOf } from './files'
 import { compile, looksOf, plainSong, slug, withLooks, type Doc, type Look } from './song'
 
 /** The instruments a score plays, with the ones their aliases and releases lead to. */
@@ -66,7 +66,7 @@ async function readAll(files: Iterable<string>, progress?: (done: number, total:
 }
 /** Author and licence of every bundled file. Imported audio has no entry. */
 async function ledgerFor(files: ReadonlySet<string>) {
-  const lists = (await Promise.all(['/bank/ledger.json', '/demos/ledger.json'].map(async (p) => (await fetch(p)).json()))) as { file: string }[][]
+  const lists = (await Promise.all(['bank/ledger.json', 'demos/ledger.json'].map(async (p) => (await fetch(site(p))).json()))) as { file: string }[][]
   const known = lists.flat().filter((x) => files.has(x.file))
   const names = new Set(known.map((x) => x.file))
   return [...known, ...[...files].filter((f) => !names.has(f)).map((file) => ({ file, licence: 'Imported by the author of this project' }))]

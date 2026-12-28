@@ -2,6 +2,7 @@ import { Button } from 'glass-ux/button'
 import { Dialog } from 'glass-ux/dialog'
 import { useEffect, useState } from 'react'
 import digitsLicence from '~/assets/dseg/LICENSE.txt?url'
+import { site } from '~/model/files'
 
 interface Entry {
   file: string
@@ -16,7 +17,7 @@ export function AboutDialog() {
   const [groups, setGroups] = useState<{ author: string; licence: string; url: string | undefined; count: number }[]>([])
   useEffect(() => {
     let live = true
-    void Promise.all(['/bank/ledger.json', '/demos/ledger.json'].map((p) => fetch(p).then((r) => r.json() as Promise<Entry[]>))).then((lists) => {
+    void Promise.all(['bank/ledger.json', 'demos/ledger.json'].map((p) => fetch(site(p)).then((r) => r.json() as Promise<Entry[]>))).then((lists) => {
       if (!live) return
       const map = Map.groupBy(lists.flat(), (e) => `${e.author}\n${e.licence}`)
       setGroups([...map.values()].map((list) => ({ author: list[0]!.author, licence: list[0]!.licence, url: list[0]!.licenceUrl ?? list[0]!.terms, count: list.length })).sort((a, b) => b.count - a.count))
