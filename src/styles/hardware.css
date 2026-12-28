@@ -770,6 +770,12 @@
       .strip-sends .knob-dial {
         width: 2rem;
       }
+      .strip-master .strip-sends {
+        padding-top: 0.3125rem;
+      }
+      .strip-master .strip-sends .knob-dial {
+        width: 1.5rem;
+      }
       .strip-monitor {
         padding: 0.5rem 0.5rem 0;
       }
@@ -854,9 +860,6 @@
         }
         .strip-sends .knob-dial {
           width: 1.875rem;
-        }
-        .strip-master .master-fx .knob-dial {
-          width: 1.75rem;
         }
       }
       @container mixer (max-height: 30rem) {
@@ -1042,12 +1045,6 @@
       .chain-knobs .knob-dial,
       .device-knobs .knob-dial {
         width: 2.75rem;
-      }
-      .master-fx {
-        padding-top: 0.125rem;
-      }
-      .master-fx .knob-dial {
-        width: 2.25rem;
       }
       .transport-level .knob-dial {
         width: 2.375rem;

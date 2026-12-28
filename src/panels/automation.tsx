@@ -2,9 +2,11 @@ import { Button } from 'glass-ux/button'
 import { ContextMenu } from 'glass-ux/context-menu'
 import { EmptyState } from 'glass-ux/empty-state'
 import { Segmented } from 'glass-ux/segmented'
+import { Select } from 'glass-ux/select'
 import { Switch } from 'glass-ux/switch'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { engine, setLoop } from '~/audio/engine'
+import { bendThrough, wayName, WAYS } from '~/model/shapes'
 import { barAt, barStart, blocksOf, clamp, firstFrom, placedNotes, positionLabel, round, timingOf, hueOf } from '~/model/song'
 import { IconAutomation, IconEdit, IconTrash, IconZoomIn, IconZoomOut } from '~/studio/icons'
 import { channelLanes, layerLanes, openLane, songLanes, useLane, valueAt, type Lane, type Point } from '~/studio/lanes'
@@ -17,6 +19,7 @@ import { drawGrid, drawRuler, type Axis } from '~/ui/timeline'
 import { ScrollCanvas } from './tracker'
 
 type Tool = 'point' | 'draw'
+const shaped = (step: number, value: number, way?: Point[2]): Point => (way === undefined ? [step, value] : [step, value, way])
 const sorted = (points: readonly Point[]) => {
   const byStep = new Map<number, Point>()
   for (const p of points) byStep.set(p[0], p)
@@ -38,7 +41,8 @@ export function Automation() {
   const general = songLanes(song)
   const own = focus === 'channel' ? channelLanes(song, channel) : layerLanes(song, layer)
   const lane: Lane | undefined = (scope === 'song' ? general : own).find((l) => l.id === id) ?? own[0] ?? general[0]
-  const selected = scope === 'song' && lane?.group === 'Song' ? 'song' : 'part'
+  const whole = !!lane && general.includes(lane)
+  const selected = scope === 'song' && whole ? 'song' : 'part'
 
   const ruler = Math.round(rem * 1.5)
   const scale = Math.round(rem * 3.75)
@@ -82,6 +86,17 @@ export function Automation() {
       </div>
     )
 
+  /** The middle of every line that can be bent, where a handle fits. */
+  const handles = (height: number) =>
+    lane.shape !== 'bent'
+      ? []
+      : lane.points.flatMap(([step, value, way], i) => {
+          const next = lane.points[i + 1]
+          if (!next || way === 'hold') return []
+          const middle = (step + next[0]) / 2
+          const [px, py] = [x(middle), yOf(valueAt(lane, song, middle), height)]
+          return x(next[0]) - x(step) < 34 || Math.abs(yOf(value, height) - yOf(next[1], height)) < 14 ? [] : [{ i, px, py }]
+        })
   const write = (points: readonly Point[], label: string) => edit(label, (doc) => lane.write(doc.song, sorted(points)))
   const draw: Draw = (g, view, t) => {
     const box = scroller.current
@@ -90,7 +105,7 @@ export function Automation() {
     const y = (v: number) => yOf(v, view.height)
     drawGrid(g, axis, ruler, view.height, t, snap)
     // The part itself, faintly, so a curve can be placed against its notes.
-    if (lane.group !== 'Song' && focus === 'channel') {
+    if (!whole && focus === 'channel') {
       const notes = placedNotes(song, channel)
       const pitches = notes.map((n) => n.midi)
       const [low, high] = [Math.min(...pitches), Math.max(...pitches)]
@@ -114,7 +129,7 @@ export function Automation() {
       g.fillStyle = t.wellLine
       g.fillRect(scale, Math.round(y(v)), view.width, 1)
     }
-    const colour = lane.group === 'Song' ? t.accent : partColour(t, focus === 'channel' ? hueOf(song, channel) : song.channels.length + layer)
+    const colour = whole ? t.accent : partColour(t, focus === 'channel' ? hueOf(song, channel) : song.channels.length + layer)
     const end = Math.min(view.width, x(timing.lengthSteps))
     // The curve, sampled, so tempo maps and ramps in seconds draw as they sound.
     g.save()
@@ -137,6 +152,19 @@ export function Automation() {
       g.globalAlpha = 0.14
       g.fill()
       g.globalAlpha = 1
+    }
+    for (const { px, py } of handles(view.height)) {
+      g.beginPath()
+      g.moveTo(px, py - 4)
+      g.lineTo(px + 4, py)
+      g.lineTo(px, py + 4)
+      g.lineTo(px - 4, py)
+      g.closePath()
+      g.fillStyle = t.well
+      g.fill()
+      g.strokeStyle = colour
+      g.lineWidth = 1.25
+      g.stroke()
     }
     lane.points.forEach(([step, value], i) => {
       const [px, py] = [x(step), y(value)]
@@ -201,7 +229,8 @@ export function Automation() {
     const raw = clamp((px - scale + box.scrollLeft) / perStep, 0, timing.lengthSteps)
     const step = onGrid(raw, free)
     const near = lane.points.findIndex(([s, v]) => Math.hypot(x(s) - px, yOf(v, box.clientHeight) - py) < 9)
-    return { px, py, raw, step, value: valueOf(py, box.clientHeight), near: near < 0 ? null : near, height: box.clientHeight, width: box.clientWidth }
+    const handle = near < 0 ? handles(box.clientHeight).find((h) => Math.hypot(h.px - px, h.py - py) < 8)?.i : undefined
+    return { px, py, raw, step, value: valueOf(py, box.clientHeight), near: near < 0 ? null : near, handle, height: box.clientHeight, width: box.clientWidth }
   }
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -236,11 +265,26 @@ export function Automation() {
       drag(event, (e) => put(locate(e, e.shiftKey)), () => (g.end(), setHover(null)))
       return
     }
+    if (at.handle !== undefined) {
+      const { handle } = at
+      const [[, from], [, to]] = [lane.points[handle]!, lane.points[handle + 1]!]
+      const g = gesture('Bend line')
+      setChosen(handle)
+      drag(
+        event,
+        (e) => {
+          const way = bendThrough((locate(e).value - from) / (to - from))
+          g.update((doc) => lane.write(doc.song, lane.points.map((p, i) => (i === handle ? shaped(p[0], p[1], way) : p))))
+        },
+        () => g.end(),
+      )
+      return
+    }
     const g = gesture(at.near === null ? 'Add point' : 'Move point')
     const added = at.near === null
     const base = added ? sorted([...lane.points, [at.step, at.value]]) : [...lane.points]
     const index = added ? base.findIndex(([s]) => s === at.step) : at.near!
-    const [originStep, originValue, linear] = base[index]!
+    const [originStep, originValue, way] = base[index]!
     setChosen(index)
     if (added) g.update((doc) => lane.write(doc.song, base))
     setHover({ step: originStep, value: originValue })
@@ -252,7 +296,7 @@ export function Automation() {
         const fixed = lane.fromStart && index === 0 && originStep === 0
         // A point stays between its neighbours.
         const step = fixed ? 0 : clamp(to.step, (base[index - 1]?.[0] ?? -1) + 1, (base[index + 1]?.[0] ?? timing.lengthSteps + 1) - 1)
-        const moved: Point = linear ? [step, to.value, true] : [step, to.value]
+        const moved = shaped(step, to.value, way)
         g.update((doc) => lane.write(doc.song, base.map((p, i) => (i === index ? moved : p))))
         setHover({ step, value: to.value })
       },
@@ -267,13 +311,16 @@ export function Automation() {
     write(lane.points.filter((_, i) => i !== index), 'Delete point')
     setChosen(null)
   }
-  const change = (index: number, step: number, value: number, linear?: boolean) => {
-    const next: Point = linear ? [step, clamp(value, lane.min, lane.max), true] : [step, clamp(value, lane.min, lane.max)]
+  const change = (index: number, step: number, value: number, way?: Point[2]) => {
+    const next = shaped(step, clamp(value, lane.min, lane.max), way)
     const points = sorted(lane.points.map((p, i) => (i === index ? next : p)))
     edit('Change point', (doc) => lane.write(doc.song, points), `point-${lane.group}-${lane.id}-${index}`)
     setChosen(points.findIndex(([s]) => s === step))
   }
   const point = chosen === null ? undefined : lane.points[chosen]
+  const ramped = point?.[2] !== undefined
+  const canRamp = !!point && (lane.shape === 'ramp' ? chosen !== 0 : chosen !== lane.points.length - 1)
+  const setRamp = (on: boolean) => point && change(chosen!, point[0], point[1], on ? (lane.shape === 'ramp' ? true : 0) : undefined)
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const take = (run: () => void) => {
@@ -287,6 +334,8 @@ export function Automation() {
     else if (e.key === 'Enter' && !point) take(() => write([...lane.points, [studio().cursor.step, valueAt(lane, song, studio().cursor.step)]], 'Add point'))
     else if (!point) return
     else if (e.key === 'Delete' || e.key === 'Backspace') take(() => remove(chosen))
+    else if ((e.key === '[' || e.key === ']') && lane.shape === 'bent')
+      take(() => change(chosen!, point[0], point[1], round(clamp((typeof point[2] === 'number' ? point[2] : 0) + (e.key === ']' ? 0.1 : -0.1), -1, 1), 2) || undefined))
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       const by = lane.choices ? 1 / 1 : (0.01 * big)
       const up = e.key === 'ArrowUp' ? 1 : -1
@@ -334,10 +383,19 @@ export function Automation() {
             onChange={(v) => v !== undefined && point && change(chosen!, point[0], v, point[2])}
           />
         </span>
-        {lane.shape === 'choice' && (
+        {lane.shape === 'bent' && (
+          <Select
+            {...{ size: 'sm', width: 'short', value: point ? wayName(point[2]) : null, placeholder: 'Line' }}
+            aria-label="Line after the selected point"
+            disabled={!point || chosen === lane.points.length - 1}
+            options={WAYS.map(({ value, label }) => ({ value, label }))}
+            onValueChange={(v) => v && point && change(chosen!, point[0], point[1], WAYS.find((w) => w.value === v)!.way || undefined)}
+          />
+        )}
+        {(lane.shape === 'ramp' || lane.shape === 'steps') && (
           <span className="bar-field">
-            <span>Ramp to it</span>
-            <Switch size="sm" aria-label="Ramp to this point" checked={!!point?.[2]} disabled={!point || chosen === 0} onCheckedChange={(on) => point && change(chosen!, point[0], point[1], on)} />
+            <span>{lane.shape === 'ramp' ? 'Ramp to it' : 'Ramp from it'}</span>
+            <Switch size="sm" aria-label={lane.shape === 'ramp' ? 'Ramp to this point' : 'Ramp from this point'} checked={ramped} disabled={!canRamp} onCheckedChange={setRamp} />
           </span>
         )}
         <Button {...{ size: 'sm', variant: 'ghost', icon: <IconTrash /> }} {...(lane.points.length ? {} : { disabledReason: 'Nothing is drawn' })} onClick={() => (write([], 'Clear ' + lane.label.toLowerCase()), setChosen(null))}>
@@ -349,7 +407,9 @@ export function Automation() {
           {own.length > 0 && <h3>{own[0]!.group}</h3>}
           {own.map((l) => item(l, 'part'))}
           <h3>Song</h3>
-          {general.map((l) => item(l, 'song'))}
+          {general.filter((l) => l.group === 'Song').map((l) => item(l, 'song'))}
+          <h3>Master</h3>
+          {general.filter((l) => l.group === 'Master').map((l) => item(l, 'song'))}
         </nav>
         <ContextMenu.Root>
           <ContextMenu.Trigger
@@ -357,13 +417,13 @@ export function Automation() {
               <div
                 {...{ ref: scroller, className: 'lanes', tabIndex: 0, role: 'application', onKeyDown, onPointerDown }}
                 aria-label={`${lane.group}, ${lane.label}`}
-                aria-description="Comma and full stop move between points. Arrow keys move a point, Delete removes it and Enter adds one at the cursor."
+                aria-description="Comma and full stop move between points. Arrow keys move a point, square brackets bend the line after it, Delete removes it and Enter adds one at the cursor."
                 onDoubleClick={(e) => remove(locate(e).near)}
                 onContextMenu={(e) => setChosen(locate(e).near)}
                 onPointerMove={(e) => {
                   if (e.buttons) return
                   const at = locate(e)
-                  e.currentTarget.style.cursor = at.py < ruler ? 'pointer' : at.near !== null ? 'grab' : 'crosshair'
+                  e.currentTarget.style.cursor = at.py < ruler ? 'pointer' : at.near !== null ? 'grab' : at.handle !== undefined ? 'ns-resize' : 'crosshair'
                 }}
               />
             }
@@ -380,15 +440,26 @@ export function Automation() {
               Delete point
             </ContextMenu.Item>
             {lane.choices?.map((c) => (
-              <ContextMenu.CheckboxItem key={c.value} checked={point?.[1] === c.value} disabledReason={point ? null : 'Point at a point first'} onCheckedChange={() => point && change(chosen!, point[0], c.value)}>
+              <ContextMenu.CheckboxItem key={c.value} checked={point?.[1] === c.value} disabledReason={point ? null : 'Point at a point first'} onCheckedChange={() => point && change(chosen!, point[0], c.value, point[2])}>
                 {c.label}
               </ContextMenu.CheckboxItem>
             ))}
-            {lane.shape === 'choice' && (
-              <ContextMenu.CheckboxItem checked={!!point?.[2]} disabledReason={point && chosen ? null : 'Point at a later point first'} onCheckedChange={(on: boolean) => point && change(chosen!, point[0], point[1], on)}>
-                Ramp to it
+            {(lane.shape === 'ramp' || lane.shape === 'steps') && (
+              <ContextMenu.CheckboxItem checked={ramped} disabledReason={canRamp ? null : lane.shape === 'ramp' ? 'Point at a later point first' : 'Point at an earlier point first'} onCheckedChange={setRamp}>
+                {lane.shape === 'ramp' ? 'Ramp to it' : 'Ramp from it'}
               </ContextMenu.CheckboxItem>
             )}
+            {lane.shape === 'bent' &&
+              WAYS.map(({ value, label, way }) => (
+                <ContextMenu.CheckboxItem
+                  key={value}
+                  checked={!!point && wayName(point[2]) === value}
+                  disabledReason={point && chosen !== lane.points.length - 1 ? null : 'Point at a point with a line after it first'}
+                  onCheckedChange={() => point && change(chosen!, point[0], point[1], way || undefined)}
+                >
+                  {label}
+                </ContextMenu.CheckboxItem>
+              ))}
           </ContextMenu.Popup>
         </ContextMenu.Root>
       </div>

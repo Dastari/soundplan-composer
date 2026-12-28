@@ -176,22 +176,26 @@
     align-items: center;
     gap: 0.375rem;
   }
-  .pad-settings-row .bar-field {
+  .pad-settings-row .fa-control {
     flex: 1 1 0;
     min-width: 0;
   }
-  .pad-settings-row .bar-field .fa-control {
+  .pad-settings-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1fr;
+    gap: 0.375rem 0.625rem;
+  }
+  .pad-settings-grid .bar-field {
+    justify-content: space-between;
+    gap: 0.375rem;
+    min-width: 0;
+    min-height: 1.625rem;
+  }
+  .pad-settings-grid .bar-field .fa-control {
     flex: 1 1 0;
     min-width: 0;
-    width: auto;
-  }
-  .pad-settings-name {
-    flex: 1;
-    overflow: hidden;
-    padding-left: 0.25rem;
-    font-size: var(--type-caption-size);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 4.25rem;
+    padding-inline: 0.375rem;
   }
 
   .steps-side {

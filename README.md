@@ -39,7 +39,7 @@ The server only sends files. Projects and imported audio stay in the browser's o
 | Compose | The arrangement, with the tracker, piano roll, sheet music, keyboard, drum kit and automation under it |
 | Record | Playing a piano or a drum kit into the song, with a metronome, count-in, overdub and quantise |
 | Score | Sheet music and guitar tab of one part or the whole song |
-| Mix | Channel strips, inserts, sends, buses, spectrum and phase |
+| Mix | Channel strips, inserts on channels and on the master, sends, buses, spectrum and phase |
 | Sound design | Sample zones, loops and envelopes, and the synth |
 | Perform | Intensity, sections, transitions, stingers and calls from the game |
 

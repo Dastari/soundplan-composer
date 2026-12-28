@@ -4,13 +4,13 @@
 // so a score sounds here as it does in a game. The scheduler is the studio's. Soundplan's Sequencer plays a
 // compiled song, and a composer has to hear edits, loop regions and mutes while the song runs.
 import {
-  compileSong, createReverbImpulse, humanizeNote, MusicMixer, noteWindow, Player, protectOutput, SampleBank, sampleZone,
+  compileSong, createReverbImpulse, humanizeNote, liveNote, MusicMixer, noteWindow, Player, protectOutput, SampleBank,
 } from 'soundplan'
-import type { CompiledSong, InstrumentMap, MusicDeck, RowEffects, Section, SongChannel, SongNote, SongSource } from 'soundplan'
+import type { CompiledSong, Insert, InstrumentMap, LiveVoice, MusicDeck, RowEffects, Section, SongChannel, SongSource } from 'soundplan'
 import { create } from 'zustand'
 import peakUrl from '~/audio/peak-url'
-import { bankInstruments, secondsOf, urlOf } from '~/model/files'
-import { barAt, barStart, clamp, compile, midiName, timingOf } from '~/model/song'
+import { bankInstruments, urlOf } from '~/model/files'
+import { barAt, barStart, clamp, compile, timingOf } from '~/model/song'
 import { isHeard, openDoc, renderingOf, setStudio, studio, useStudio, type Loop } from '~/studio/store'
 import { LevelTap, MasterTap } from './meters'
 
@@ -57,27 +57,48 @@ const LOOP = '__loop'
 const DRY = ['drum', 'timpani', 'shortBasses', 'spiccato'] // Soundplan sends these to the hall at 35 %.
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const insertValues = (chain: readonly Insert[] | undefined, set: (name: string, value: number) => void) =>
+  chain?.forEach((insert, k) => {
+    for (const [name, value] of Object.entries(insert)) if (typeof value === 'number') set(`${k}.${name}`, value)
+  })
+/** What an AudioParam cannot change in an insert. */
+const insertShape = (x: Insert) => {
+  if (x.type === 'eq') return [x.type, x.shape]
+  if (x.type === 'filter') return [x.type, x.mode, x.depth]
+  if (x.type === 'room') return [x.type, x.size]
+  if (x.type === 'tremolo') return [x.type, x.depth]
+  if (x.type === 'saturation' || x.type === 'amp') return [x.type, x.drive]
+  if (x.type === 'compressor') return [x.type, x.attack === undefined, x.release === undefined, x.knee === undefined]
+  return x.type
+}
 /** Everything about a mix that an AudioParam cannot change. A new shape needs a new deck. */
-const shapeOf = (song: CompiledSong) =>
+const shapeOf = (song: CompiledSong, bank: SampleBank) =>
   JSON.stringify([
     song.source.buses,
+    [song.source.master?.inserts?.map(insertShape), Object.keys(song.source.master?.automation ?? {})],
+    // A part with a voice in a place of its own is wired in another way.
+    [...bank.spread(song)],
     song.channels.map((c, i) => {
       const def = song.source.channels[i]!
       return [
         ...[!!c.sample, DRY.includes(c.sample ?? ''), def.bus, def.parallel, !!def.layer],
-        def.inserts?.map((x) => {
-          if (x.type === 'filter') return [x.type, x.depth]
-          if (x.type === 'room') return [x.type, x.size]
-          if (x.type === 'tremolo') return [x.type, x.depth]
-          if (x.type === 'saturation' || x.type === 'amp') return [x.type, x.drive]
-          if (x.type === 'compressor') return [x.type, x.attack === undefined, x.release === undefined, x.knee === undefined]
-          return x.type
-        }),
+        def.inserts?.map(insertShape),
         ...[c.sends.reverb > 0, c.sends.chorus > 0, c.sends.delay > 0, Object.keys(def.automation ?? {})],
         c.sample ? 0 : c.instrument.vibrato?.rateHz,
       ]
     }),
   ])
+
+/** A channel's sound on a strip of its own, for the keys that are played on it by hand. */
+interface Hand {
+  deck: MusicDeck
+  song: CompiledSong
+  down: number
+  rest: ReturnType<typeof setTimeout> | undefined
+}
+/** Effects that a key can have without a written length, on a recording and on a synth. */
+const LIVE_FX = ['sample', 'take', 'pan', 'bendCents', 'vibratoCents', 'vibratoDelay', 'legatoMs', 'damping', 'releaseMs'] as const
+const LIVE_SYNTH_FX: readonly string[] = ['pan', 'bendCents']
 
 class Engine {
   context: AudioContext | undefined
@@ -114,12 +135,18 @@ class Engine {
   private both = false
   private channelTaps: LevelTap[] = []
   private layerTaps: LevelTap[] = []
-  private held = new Map<string, { release: () => void }>()
+  private held = new Map<string, { release: () => void; voice?: LiveVoice }>()
+  private hands = new Map<string, Hand>()
+  /** Where the pitch wheel stands, in cents. */
+  private wheel = 0
+  /** The end of a song that has run out, until its last notes and the hall are over. */
+  private fading: MusicDeck | undefined
+  /** An edit waits for a new deck, and the strips there are cannot follow its automation. */
+  private stale = false
   private refreshTimer: ReturnType<typeof setTimeout> | undefined
   private rebuildTimer: ReturnType<typeof setTimeout> | undefined
   private reloadTimer: ReturnType<typeof setTimeout> | undefined
   private adopting = false
-  /** Notes heard while the record button is on. */
 
   constructor() {
     useStudio.subscribe((state, before) => {
@@ -127,6 +154,7 @@ class Engine {
         if (!this.adopting) this.stop(true)
         this.syncInstruments()
         this.bank?.retain([])
+        this.auditions?.samples.retain([])
         setTransport({ position: 0, section: null, queued: null, error: null })
         return
       }
@@ -380,8 +408,8 @@ class Engine {
     clearTimeout(this.rebuildTimer)
     clearTimeout(this.reloadTimer)
     this.timer = undefined
-    if (this.deck) this.retire(this.deck, 0.06)
-    this.deck = undefined
+    for (const deck of [this.deck, this.fading]) if (deck) this.retire(deck, 0.06)
+    this.deck = this.fading = undefined
     this.player?.dispose()
     this.player = undefined
     this.playerKey = ''
@@ -493,7 +521,8 @@ class Engine {
   private newDeck(song: CompiledSong, at: number, fade = 0.003) {
     this.deck = this.mixer.createDeck(song)
     this.deck.fadeTo(1, fade, at, 0)
-    this.shape = shapeOf(song)
+    this.shape = shapeOf(song, this.bank)
+    this.stale = false
     this.deck.setIntensity(this.level, at, 0.005, true)
     const { deck } = this
     this.setTaps('channelTaps', song.channels.map((_, i) => new LevelTap(this.context!, deck.tap(i))))
@@ -543,11 +572,12 @@ class Engine {
       Object.assign(this.deck, { song })
       this.applyMix(song)
     }
-    if (this.deck && shapeOf(song) !== this.shape) {
+    this.stale = !!this.deck && shapeOf(song, this.bank) !== this.shape
+    if (this.deck && this.stale) {
       clearTimeout(this.rebuildTimer)
       const swap = () => {
         const latest = this.compiled
-        if (!latest || !this.deck || shapeOf(latest) === this.shape) return
+        if (!latest || !this.deck || shapeOf(latest, this.bank) === this.shape) return
         // Notes that are sounding finish on the old strips.
         this.retire(this.deck, 0.5, 2.5)
         this.newDeck(latest, this.context!.currentTime)
@@ -565,7 +595,8 @@ class Engine {
   private applyMix(song: CompiledSong) {
     this.mixer.configure(song)
     const now = this.context!.currentTime
-    const strips = this.deck!['strips']
+    // Private in the library, so its types say nothing about them.
+    const strips = this.deck!['strips'] as readonly { level: AudioParam; params: Map<string, AudioParam> }[]
     song.channels.forEach((channel, i) => {
       const def = song.source.channels[i]!
       const strip = strips[i]!
@@ -573,14 +604,17 @@ class Engine {
         const param = strip.params.get(name)
         if (param && value !== undefined && !def.automation?.[name]) param.setTargetAtTime(value, now, 0.012)
       }
-      strip.input.gain.setTargetAtTime(!def.layer || this.level >= def.layer ? channel.level : 0, now, 0.012)
+      strip.level.setTargetAtTime(!def.layer || this.level >= def.layer ? channel.level : 0, now, 0.012)
       set('pan', channel.pan)
       set('volume', 1)
       set('reverb', channel.sends.reverb * (DRY.includes(channel.sample ?? '') ? 0.35 : 1))
       set('chorus', channel.sends.chorus)
       set('delay', channel.sends.delay)
-      for (const [k, insert] of (def.inserts ?? []).entries())
-        for (const [name, value] of Object.entries(insert)) if (typeof value === 'number') set(`${k}.${name}`, value)
+      insertValues(def.inserts, set)
+    })
+    const { master } = song.source
+    insertValues(master?.inserts, (name, value) => {
+      if (!master?.automation?.[name]) this.deck!['stage']?.params.get(name)?.setTargetAtTime(value, now, 0.012)
     })
   }
 
@@ -618,12 +652,20 @@ class Engine {
   }
   private finish() {
     this.token++
+    const { deck, compiled } = this
+    // The last notes and the hall ring on. The next start or stop cuts them short.
+    this.deck = undefined
     this.halt()
+    if (deck && compiled) {
+      this.fading = deck
+      const ring = this.bank.tail(this.context!, compiled).catch(() => 0)
+      void ring.then((tail) => this.fading === deck && this.retire(deck, 0.4, Math.max(transport().room, tail)))
+    }
     setTransport({ playing: false, loading: null, position: this.startStep, section: null, queued: null })
   }
   private levelAt(song: CompiledSong, step: number) {
     const { conductor, intensity } = transport()
-    const track = conductor ? song.source.intensity : undefined
+    const track = conductor ? song.intensity : undefined
     return track?.length ? (track.findLast(([s]) => s <= step)?.[1] ?? track[0]![1]) : intensity * 3
   }
   private schedule(song: CompiledSong, span: Span, after: number, until: number) {
@@ -631,7 +673,7 @@ class Engine {
     const high = span.from + until - span.at
     const shift = span.at - span.from
     if (transport().conductor)
-      for (const [step, level] of song.source.intensity ?? []) {
+      for (const [step, level] of song.intensity) {
         const at = song.secondsAt(step)
         if (at < low || at >= high) continue
         this.level = level
@@ -640,13 +682,17 @@ class Engine {
         this.player?.setIntensity(level / 3, at + shift)
       }
     if (this.deck) {
-      this.automate(song, low, high, shift)
+      // One window at a time, so a loop or an edit never leaves old ramps behind.
+      if (!this.stale) this.deck.automate(low + shift, song.stepAt(low), high - low)
       for (const note of song.notes) {
         if (note.startSeconds < low) continue
         if (note.startSeconds >= high) break
         const human = humanizeNote(song, note, span.pass)
+        const channel = song.channels[note.channel]!
+        // A part ahead of the grid waits for the start and for the loop point.
+        const placed = channel.offsetSeconds ? Math.max(span.at, note.startSeconds + shift + channel.offsetSeconds) : note.startSeconds + shift
         this.deck.playVoice({
-          ...{ note, channel: song.channels[note.channel]!, start: Math.max(this.beginsAt, this.context!.currentTime, note.startSeconds + shift + human.offsetSeconds) },
+          ...{ note, channel, start: Math.max(this.beginsAt, this.context!.currentTime, placed + human.offsetSeconds) },
           ...{ duration: note.durationSeconds, velocity: human.velocity, resumed: false },
         })
       }
@@ -660,42 +706,25 @@ class Engine {
       }
     }
   }
-  /** Write automation one window at a time, so a loop or an edit never leaves old ramps behind. */
-  private automate(song: CompiledSong, low: number, high: number, shift: number) {
-    const strips = this.deck!['strips']
-    song.source.channels.forEach((channel, i) => {
-      for (const [name, points] of Object.entries(channel.automation ?? {})) {
-        const param = strips[i]?.params.get(name)
-        if (!param || !points.length) continue
-        const valueAt = (seconds: number) => {
-          const k = points.findLastIndex(([step]) => song.secondsAt(step) <= seconds)
-          const next = points[k + 1]
-          const prior = points[k] ?? points[0]!
-          if (!next || k < 0) return prior[1]
-          const [a, b] = [song.secondsAt(prior[0]), song.secondsAt(next[0])]
-          return prior[1] + ((next[1] - prior[1]) * (seconds - a)) / Math.max(1e-9, b - a)
-        }
-        param.setValueAtTime(valueAt(low), Math.max(0, low + shift))
-        for (const [step, value] of points) {
-          const at = song.secondsAt(step)
-          if (at > low && at < high) param.linearRampToValueAtTime(value, at + shift)
-        }
-        param.linearRampToValueAtTime(valueAt(high), high + shift)
-      }
-    })
-  }
   /** Pick up the notes that already sound at the start position. */
   private resume(song: CompiledSong, seconds: number, at: number) {
     for (const note of song.notes) {
       if (note.startSeconds >= seconds) break
       const def = song.source.channels[note.channel]!
-      if (def.articulation === 'short' || def.articulation === 'oneShot') continue
-      if (!def.sample && song.channels[note.channel]!.instrument.oneShot) continue
-      const left = note.startSeconds + note.durationSeconds + (note.holdSeconds ?? 0) - seconds
+      const channel = song.channels[note.channel]!
+      const from = Math.max(0, note.startSeconds + channel.offsetSeconds)
+      if (from >= seconds) {
+        // A late part still has this attack to come.
+        this.deck!.playVoice({ note, channel, start: at + from - seconds, duration: note.durationSeconds, velocity: note.velocity, resumed: false })
+        continue
+      }
+      if (def.articulation === 'short' || def.articulation === 'oneShot' || def.articulation === 'ring') continue
+      if (!def.sample && channel.instrument.oneShot) continue
+      const left = from + note.durationSeconds + (note.holdSeconds ?? 0) - seconds
       if (left < 0.25) continue
       this.deck!.playVoice({
-        ...{ note, channel: song.channels[note.channel]!, start: at, duration: left, velocity: note.velocity },
-        ...{ elapsed: seconds - note.startSeconds, resumed: true },
+        ...{ note, channel, start: at, duration: left, velocity: note.velocity },
+        ...{ elapsed: seconds - from, resumed: true },
       })
     }
   }
@@ -851,17 +880,45 @@ class Engine {
 
   // ---- Auditions ---------------------------------------------------------------------------------
 
-  /** One bar of nothing but this channel's sound, to hear it by itself. */
-  private alone(channel: SongChannel, notes: SongNote[]) {
-    const { patterns: _, bus: __, layer: ___, automation: ____, arp: _____, ...sound } = channel
+  /**
+   * The strip for keys played on a channel's sound. All of them share it, with its inserts and sends, as they
+   * would in the song. With `ring` a stroke sounds to its natural end, as on a drum.
+   */
+  private handFor(channel: SongChannel, ring: boolean): Hand {
+    const { patterns: _, bus: __, layer: ___, automation: ____, arp: _____, offsetMs: ______, ...sound } = channel
+    const { fx, master, masterGainDb } = studio().doc.song
     const source: SongSource = {
-      ...{ name: 'audition', bpm: 60, swing: 0, stepsPerBeat: 1, beatsPerBar: 4, loopBars: 3, humanize: 0 },
-      masterGainDb: studio().doc.song.masterGainDb,
-      ...(studio().doc.song.fx ? { fx: studio().doc.song.fx! } : {}),
-      channels: [{ ...sound, patterns: ['a'] }],
-      patterns: { a: { steps: 12, notes } },
+      ...{ name: 'hand', bpm: 60, swing: 0, stepsPerBeat: 1, beatsPerBar: 4, loopBars: 1, humanize: 0, masterGainDb },
+      ...(fx ? { fx } : {}),
+      ...(master?.inserts ? { master: { inserts: master.inserts } } : {}),
+      channels: [{ ...sound, ...(ring ? { articulation: 'ring' as const } : {}), patterns: ['a'] }],
+      patterns: { a: { steps: 4, notes: [] } },
     }
-    return compileSong(source)
+    const key = JSON.stringify(source)
+    let hand = this.hands.get(key)
+    if (!hand) {
+      const song = compileSong(source)
+      const deck = this.auditions.createDeck(song)
+      deck.fadeTo(1, 0.002, this.context!.currentTime, 0)
+      hand = { deck, song, down: 0, rest: undefined }
+      this.hands.set(key, hand)
+    }
+    clearTimeout(hand.rest)
+    const mine = hand
+    // An edit to the sound starts a new strip. The old one goes once it has been quiet for a while.
+    const idle = () => {
+      mine.rest = setTimeout(() => {
+        if (mine.down) return idle()
+        mine.deck.dispose()
+        if (this.hands.get(key) === mine) this.hands.delete(key)
+      }, 20_000)
+    }
+    idle()
+    return hand
+  }
+  private liveFx(channel: SongChannel, fx: RowEffects | undefined): { -readonly [K in keyof RowEffects]: RowEffects[K] } {
+    const allowed = LIVE_FX.filter((key) => fx?.[key] !== undefined && (channel.sample || LIVE_SYNTH_FX.includes(key)))
+    return Object.fromEntries(allowed.map((key) => [key, fx![key]]))
   }
   /**
    * Start a held note on a channel's sound, its inserts and sends included.
@@ -870,32 +927,34 @@ class Engine {
   async press(id: string, channel: SongChannel, midi: number, velocity: number, fx?: RowEffects, ring = false) {
     this.release(id)
     let released = false
-    this.held.set(id, { release: () => (released = true) })
+    const key: { release: () => void; voice?: LiveVoice } = { release: () => (released = true) }
+    this.held.set(id, key)
     await this.start()
-    const context = this.context!
-    const { sample: named, take } = fx ?? {}
-    const effects = channel.sample && (named || take) ? { ...(named ? { sample: named } : {}), ...(take ? { take } : {}) } : undefined
-    const name = named ?? channel.sample
+    const effects = this.liveFx(channel, fx)
+    const name = effects.sample ?? channel.sample
     if (name && !this.instrument(name)?.zones?.length) return void this.held.delete(id)
-    const song = this.alone(channel, [effects ? [0, midiName(midi), 9, velocity, effects] : [0, midiName(midi), 9, velocity]])
-    await this.auditions.samples.prepare(context, song)
-    const deck = this.auditions.createDeck(song)
-    const at = context.currentTime
-    deck.fadeTo(1, 0.002, at, 0)
-    deck.playVoice({ note: song.notes[0]!, channel: song.channels[0]!, start: at, duration: 9, velocity, resumed: false })
-    const lasts = ring && name ? (secondsOf(sampleZone(this.map, name, midi, velocity, take).file) ?? 4) * 1.6 : 9
-    const release = ring ? 0.06 : name ? clamp(this.instrument(name)!.release, 0.12, 0.9) : clamp(song.channels[0]!.instrument.amp.release, 0.05, 1.5)
+    // Name the take, so that the one that is loaded is the one that plays.
+    if (name) effects.take ??= 1
+    const { song } = this.handFor(channel, ring)
+    await this.auditions.samples.prepare(this.context!, { ...song, notes: [liveNote(song, 0, midi, velocity, effects, 1)] })
+    const hand = this.handFor(channel, ring)
+    const voice = hand.deck.noteOn(0, midi, velocity, effects)
+    if (this.wheel) voice.bend(this.wheel)
+    key.voice = voice
+    if (ring) {
+      key.release = () => voice.off()
+      return void setTimeout(() => this.held.get(id) === key && this.held.delete(id), 12_000)
+    }
+    hand.down++
     let done = false
-    const finish = () => {
+    key.release = () => {
       if (done) return
       done = true
-      this.retire(deck, release)
-      if (this.held.get(id)?.release === finish) this.held.delete(id)
+      hand.down--
+      voice.off()
     }
     // The sample arrived after the key went up. Let it speak briefly.
-    if (released && !ring) setTimeout(finish, 220)
-    else this.held.set(id, { release: finish })
-    setTimeout(finish, lasts * 1000)
+    if (released) setTimeout(key.release, 220)
   }
   /** Fetch and decode what these keys play at these velocities, so the first stroke is not late. */
   async warm(channel: SongChannel, keys: readonly number[], levels: readonly number[]) {
@@ -904,8 +963,20 @@ class Engine {
     await this.start()
     const zones = this.instrument(channel.sample)!.zones!
     const takes = zones.some((z, i) => zones.some((o, k) => k > i && o.root === z.root && o.min === z.min)) ? [1, 2] : [1]
-    const notes = keys.flatMap((midi) => levels.flatMap((level) => takes.map((take): SongNote => [0, midiName(midi), 9, level, { take }])))
-    await this.auditions.samples.prepare(this.context!, this.alone(channel, notes)).catch(() => {})
+    const { song } = this.handFor(channel, true)
+    const notes = keys.flatMap((midi) => levels.flatMap((level) => takes.map((take) => liveNote(song, 0, midi, level, { take }, take))))
+    await this.auditions.samples.prepare(this.context!, { ...song, notes }).catch(() => {})
+  }
+  /** Bend every key that is down, and those that follow. */
+  setWheel(cents: number) {
+    this.wheel = cents
+    for (const { voice } of this.held.values()) voice?.bend(cents)
+  }
+  /** Silence a stroke that would ring on, as a closing hat does. */
+  cut(id: string) {
+    const key = this.held.get(id)
+    key?.voice?.level(0)
+    this.release(id)
   }
   /** Seconds until the song starts, while a count-in runs. Zero after that. */
   get lead() {

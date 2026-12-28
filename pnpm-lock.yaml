@@ -33,8 +33,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       soundplan:
-        specifier: https://github.com/Dastari/soundplan/releases/download/v0.17.0/soundplan-0.17.0.tgz
-        version: https://github.com/Dastari/soundplan/releases/download/v0.17.0/soundplan-0.17.0.tgz
+        specifier: https://github.com/Dastari/soundplan/releases/download/v0.19.0/soundplan-0.19.0.tgz
+        version: https://github.com/Dastari/soundplan/releases/download/v0.19.0/soundplan-0.19.0.tgz
       vexflow:
         specifier: 5.12.0
         version: 5.12.0
@@ -1856,9 +1856,9 @@ packages:
     resolution: {integrity: sha512-2lIsVqVzjo8jWNhjCFl1RHKDtDahUz/NhiTKxbOgGb708zUXQOaZDyYl84ADhYOo8KNnRmhp9rP9dsUNCffIqA==}
     engines: {node: '>=20'}
 
-  soundplan@https://github.com/Dastari/soundplan/releases/download/v0.17.0/soundplan-0.17.0.tgz:
-    resolution: {tarball: https://github.com/Dastari/soundplan/releases/download/v0.17.0/soundplan-0.17.0.tgz}
-    version: 0.17.0
+  soundplan@https://github.com/Dastari/soundplan/releases/download/v0.19.0/soundplan-0.19.0.tgz:
+    resolution: {tarball: https://github.com/Dastari/soundplan/releases/download/v0.19.0/soundplan-0.19.0.tgz}
+    version: 0.19.0
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -4164,7 +4164,7 @@ snapshots:
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
-  soundplan@https://github.com/Dastari/soundplan/releases/download/v0.17.0/soundplan-0.17.0.tgz: {}
+  soundplan@https://github.com/Dastari/soundplan/releases/download/v0.19.0/soundplan-0.19.0.tgz: {}
 
   source-map-js@1.3.0: {}
 

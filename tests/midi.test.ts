@@ -17,3 +17,14 @@ it.each(['orchard-last-orange', 'orchard-fight-crossing', 'soundplan-01-theme-pi
   expect(compileSong(back).lengthSeconds).toBeGreaterThanOrEqual(a.at(-1)![1])
 })
 it('rejects other files', () => expect(() => readMidi(new ArrayBuffer(40), 'x')).toThrow('not a MIDI file'))
+
+it('carries the key and its changes, and doubts a lone C major', () => {
+  const song = read('soundplan-01-theme-piano')
+  const keys = [[4, 7, false], [8, 3, true]] as const
+  const trip = (more: object) => readMidi(writeMidi({ ...song, markers: undefined, ...more } as SongSource).buffer, 'copy').keys
+  const markers = { tonic: 9, minor: true, entryBar: 0, phraseBars: 4, exit: 'calm' }
+  expect(trip({ markers, keys })).toEqual([[0, 9, true], ...keys])
+  expect(trip({ keys })).toEqual(keys)
+  expect(trip({ keys: [[0, 0, false]] })).toBeUndefined()
+  expect(trip({})).toBeUndefined()
+})

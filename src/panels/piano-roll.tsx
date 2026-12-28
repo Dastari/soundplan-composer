@@ -10,9 +10,10 @@ import { engine, useTransport } from '~/audio/engine'
 import { kitOf, padName } from '~/model/kit'
 import {
   barAt, barStart, blocksOf, channelLabel, clamp, compile, firstFrom, isBlackKey, mapNotes, midiName, pitchClass, placedNotes, positionLabel,
-  putNote, round, SCALES, timingOf, type Placed,
+  putNote, round, SCALES, timingOf, type Placed, type SongDraft,
   hueOf,
 } from '~/model/song'
+import { between, bendThrough, knot, traced, wayName, WAYS, type Knot } from '~/model/shapes'
 import { addChannel, deleteNotes, moveNotes, nudge, transpose } from '~/studio/commands'
 import { IconCursor, IconEdit, IconEraser, IconPiano, IconZoomIn, IconZoomOut } from '~/studio/icons'
 import { midiOfKey, playKey } from '~/studio/keys'
@@ -20,22 +21,34 @@ import { NoteMenu } from '~/studio/note-menu'
 import { editSong, gesture, isAudible, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { PanelBar } from '~/ui/bits'
 import { drag, gloss, type Draw } from '~/ui/canvas'
+import { showPan } from '~/ui/dial'
 import { Playhead } from '~/ui/playhead'
 import { partColour, partSoft, useTheme } from '~/ui/theme'
 import { ScrollCanvas } from './tracker'
 
 type Tool = 'select' | 'draw' | 'erase'
-type Lane = 'velocity' | 'bendCents' | 'slideCents' | 'vibratoCents' | 'endVolume' | 'pitchCurve' | 'gainCurve'
-const LANES: Record<Lane, { label: string; min: number; max: number; rest: number; curve?: boolean; show: (v: number) => string }> = {
+type Lane = 'velocity' | 'pan' | 'bendCents' | 'slideCents' | 'vibratoCents' | 'damping' | 'endVolume' | 'pitchCurve' | 'gainCurve'
+const LANES: Record<Lane, { label: string; min: number; max: number; rest: number; curve?: boolean; sampled?: boolean; show: (v: number) => string }> = {
   velocity: { label: 'Velocity', min: 0, max: 1, rest: 0, show: (v) => String(Math.round(v * 100)) },
+  pan: { label: 'Pan', min: -1, max: 1, rest: 0, show: showPan },
   bendCents: { label: 'Bend in', min: -400, max: 400, rest: 0, show: (v) => `${Math.round(v)} cents` },
   slideCents: { label: 'Slide out', min: -400, max: 400, rest: 0, show: (v) => `${Math.round(v)} cents` },
-  vibratoCents: { label: 'Vibrato', min: 0, max: 100, rest: 0, show: (v) => `${Math.round(v)} cents` },
+  vibratoCents: { label: 'Vibrato', min: 0, max: 100, rest: 0, sampled: true, show: (v) => `${Math.round(v)} cents` },
+  damping: { label: 'Mute', min: 0, max: 1, rest: 0, sampled: true, show: (v) => `${Math.round(v * 100)} %` },
   endVolume: { label: 'End level', min: 0, max: 2, rest: 1, show: (v) => `${Math.round(v * 100)} %` },
-  pitchCurve: { label: 'Pitch curve', min: -300, max: 300, rest: 0, curve: true, show: (v) => `${Math.round(v)} cents` },
-  gainCurve: { label: 'Level curve', min: 0, max: 2, rest: 1, curve: true, show: (v) => `${Math.round(v * 100)} %` },
+  pitchCurve: { label: 'Pitch curve', min: -300, max: 300, rest: 0, curve: true, sampled: true, show: (v) => `${Math.round(v)} cents` },
+  gainCurve: { label: 'Level curve', min: 0, max: 2, rest: 1, curve: true, sampled: true, show: (v) => `${Math.round(v * 100)} %` },
 }
 const SNAPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]
+
+/** Give a note a curve. Soundplan takes a pitch curve or a bend and slide, not both. */
+function writeCurve(song: SongDraft, note: string, key: 'pitchCurve' | 'gainCurve', points: readonly Knot[]) {
+  mapNotes(song, new Set([note]), (n) => {
+    const { [key]: _, bendCents, slideCents, ...fx } = n.fx ?? {}
+    const others = key === 'pitchCurve' ? fx : { ...fx, ...(bendCents === undefined ? {} : { bendCents }), ...(slideCents === undefined ? {} : { slideCents }) }
+    return { ...n, fx: (points.length ? { ...others, [key]: points } : others) as RowEffects }
+  })
+}
 
 export function PianoRoll() {
   const song = useSong()
@@ -50,6 +63,8 @@ export function PianoRoll() {
   const scroller = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<Tool>('select')
   const [lane, setLane] = useState<Lane>('velocity')
+  /** The curve point that was touched last. */
+  const [touched, setTouched] = useState<{ key: string; at: number } | null>(null)
   const [ghosts, setGhosts] = useState('others')
   const [zoom, setZoom] = useState(56)
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -90,6 +105,16 @@ export function PianoRoll() {
     return top + 6 + (1 - (clamp(value, min, max) - min) / (max - min)) * (laneHeight - 12)
   }
 
+  /** The middle of every line of a note's curve that can be bent. */
+  const bends = (n: Placed, floor: number) => {
+    const points: readonly Knot[] = (LANES[lane].curve && n.fx?.[lane as 'pitchCurve']) || []
+    return points.flatMap((p, i) => {
+      const next = points[i + 1]
+      if (!next || p[2] === 'hold' || x(next[0]) - x(p[0]) < 30 || Math.abs(laneY(p[1], floor) - laneY(next[1], floor)) < 12) return []
+      const at = (p[0] + next[0]) / 2
+      return [{ i, px: x(n.start + at), py: laneY(between(p, next, at), floor) }]
+    })
+  }
   const draw: Draw = (g, view, t) => {
     const el = scroller.current
     if (!el) return
@@ -173,7 +198,7 @@ export function PianoRoll() {
         g.lineWidth = 1.25
         g.beginPath()
         g.moveTo(left, row + rowHeight / 2)
-        for (const [offset, cents] of curve) g.lineTo(left + offset * perStep, row + rowHeight / 2 - (cents / 100) * rowHeight)
+        for (const [offset, cents] of traced(curve)) g.lineTo(left + offset * perStep, row + rowHeight / 2 - (cents / 100) * rowHeight)
         g.stroke()
       }
       if (w > rem * 2 && rowHeight > 10) {
@@ -215,13 +240,29 @@ export function PianoRoll() {
         g.lineWidth = 1.5
         g.beginPath()
         g.moveTo(x(n.start), laneY(points?.[0]?.[0] === 0 ? points[0][1] : spec.rest, floor))
-        for (const [offset, value] of points ?? []) g.lineTo(x(n.start + offset), laneY(value, floor))
+        for (const [offset, value] of traced(points ?? [])) g.lineTo(x(n.start + offset), laneY(value, floor))
         g.lineTo(x(n.start + n.length), laneY(points?.at(-1)?.[1] ?? spec.rest, floor))
         g.stroke()
         for (const [offset, value] of points ?? []) {
           g.beginPath()
           g.arc(x(n.start + offset), laneY(value, floor), 3.5, 0, 7)
           g.fill()
+          if (touched?.key !== n.key || touched.at !== offset) continue
+          g.strokeStyle = t.text
+          g.stroke()
+          g.strokeStyle = g.fillStyle
+        }
+        g.lineWidth = 1.25
+        for (const { px, py } of bends(n, floor)) {
+          g.beginPath()
+          g.moveTo(px, py - 4)
+          g.lineTo(px + 4, py)
+          g.lineTo(px, py + 4)
+          g.lineTo(px - 4, py)
+          g.closePath()
+          g.fillStyle = t.surface
+          g.fill()
+          g.stroke()
         }
         g.globalAlpha = 1
       } else {
@@ -501,7 +542,7 @@ export function PianoRoll() {
   const laneDown = (event: PointerEvent<HTMLDivElement>, start: ReturnType<typeof locate>) => {
     const spec = LANES[lane]
     const sampled = !!song.channels[channel]?.sample
-    if (!sampled && (spec.curve || lane === 'vibratoCents')) return void toast.info(`${spec.label} needs a recorded instrument.`)
+    if (!sampled && spec.sampled) return void toast.info(`${spec.label} needs a recorded instrument.`)
     const valueAt = (py: number) => round(clamp(spec.min + (1 - (py - start.floor - 6) / (laneHeight - 12)) * (spec.max - spec.min), spec.min, spec.max), spec.max > 10 ? 0 : 2)
     if (spec.curve) {
       const note = notes.findLast((n) => start.step >= n.start && start.step <= n.start + n.length && (!chosen.size || chosen.has(n.key))) ?? notes.findLast((n) => start.step >= n.start && start.step <= n.start + n.length)
@@ -511,25 +552,31 @@ export function PianoRoll() {
       const old = note.fx?.[key] ?? []
       const span = (note.length - (note.fx?.delay ?? 0)) / (note.fx?.retrigger ?? 1)
       const near = old.findIndex(([o, v]) => Math.hypot(x(note.start + o) - start.px, laneY(v, start.floor) - start.py) < 9)
+      const middle = near < 0 ? bends(note, start.floor).find((b) => Math.hypot(b.px - start.px, b.py - start.py) < 8) : undefined
       const g = gesture(near >= 0 && event.altKey ? 'Delete curve point' : 'Shape curve')
       const rest = old.filter((_, i) => i !== near)
-      const write = (points: (readonly [number, number])[]) =>
-        g.update((d) =>
-          void mapNotes(d.song, new Set([note.key]), (n) => {
-            const { [key]: _, bendCents, slideCents, ...fx } = n.fx ?? {}
-            // Soundplan takes a pitch curve or a bend and slide, not both.
-            const others = key === 'pitchCurve' ? fx : { ...fx, ...(bendCents === undefined ? {} : { bendCents }), ...(slideCents === undefined ? {} : { slideCents }) }
-            return { ...n, fx: (points.length ? { ...others, [key]: points } : others) as RowEffects }
-          }),
+      const write = (points: readonly Knot[]) => g.update((d) => writeCurve(d.song, note.key, key, points))
+      if (middle) {
+        const [from, to] = [old[middle.i]!, old[middle.i + 1]!]
+        setTouched({ key: note.key, at: from[0] })
+        drag(
+          event,
+          (e) => write(old.map((p, i) => (i === middle.i ? knot(p[0], p[1], bendThrough((valueAt(locate(e).py) - from[1]) / (to[1] - from[1]))) : p))),
+          () => g.end(),
         )
+        return
+      }
       if (near >= 0 && event.altKey) {
         write(rest)
+        setTouched(null)
         return g.end()
       }
+      const way = old[near]?.[2]
       const place = (at: ReturnType<typeof locate>) => {
         const offset = round(clamp(at.step - note.start, 0, span), 2)
         const value = valueAt(at.py)
-        write([...rest.filter(([o]) => o !== offset), [offset, value] as const].sort((a, b) => a[0] - b[0]))
+        write([...rest.filter(([o]) => o !== offset), knot(offset, value, way)].sort((a, b) => a[0] - b[0]))
+        setTouched({ key: note.key, at: offset })
         setHint(spec.show(value))
       }
       place(start)
@@ -571,6 +618,11 @@ export function PianoRoll() {
       setHint('')
     })
   }
+
+  const curve: readonly Knot[] = (LANES[lane].curve && notes.find((n) => n.key === touched?.key)?.fx?.[lane as 'pitchCurve']) || []
+  const place = curve.findIndex(([at]) => at === touched?.at)
+  const setWay = (value: string) =>
+    editSong('Shape curve', (s) => writeCurve(s, touched!.key, lane as 'pitchCurve', curve.map((p, i) => (i === place ? knot(p[0], p[1], WAYS.find((w) => w.value === value)!.way) : p))))
 
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.buttons) return
@@ -682,6 +734,15 @@ export function PianoRoll() {
           Ghosts
         </Button>
         <Select {...{ size: 'sm', width: 'short', value: lane }} aria-label="Lane below the notes" options={Object.entries(LANES).map(([value, l]) => ({ value: value as Lane, label: l.label }))} onValueChange={(v) => v && setLane(v)} />
+        {LANES[lane].curve && (
+          <Select
+            {...{ size: 'sm', width: 'short', value: place < 0 ? null : wayName(curve[place]![2]), placeholder: 'Line' }}
+            aria-label="Line after the last point you touched"
+            disabled={place < 0 || place === curve.length - 1}
+            options={WAYS.map(({ value, label }) => ({ value, label }))}
+            onValueChange={(v) => v && setWay(v)}
+          />
+        )}
       </PanelBar>
       {!song.channels.length ? (
         <EmptyState icon={<IconPiano />} action={<Button size="sm" onClick={() => addChannel({ sample: 'grand' })}>Add a channel</Button>}>

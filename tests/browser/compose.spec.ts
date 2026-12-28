@@ -163,3 +163,48 @@ test('types the value of a dial and of a fader', async ({ studio: page }) => {
   await expect(cutoff).toHaveAttribute('aria-valuetext', '1.20 kHz')
   await expect(cutoff).toBeFocused()
 })
+
+test('bends a line of the automation by its handle, and by the keyboard', async ({ studio: page }) => {
+  await workspace(page, 'Mix')
+  await page.getByRole('tab', { name: 'Automation' }).click()
+  await page.locator('.lane-list button', { hasText: /^Volume/ }).first().click()
+  const lane = page.getByRole('application', { name: /, Volume$/ })
+  const box = (await lane.boundingBox())!
+  const [low, high] = [box.y + box.height * 0.75, box.y + box.height * 0.35]
+  await page.mouse.click(box.x + 200, low)
+  await page.mouse.click(box.x + 420, high)
+  const way = page.getByRole('combobox', { name: 'Line after the selected point' })
+  // The last point has no line after it.
+  await expect(way).toBeDisabled()
+  await lane.press(',')
+  await expect(way).toBeEnabled()
+  await expect(way).toContainText('Straight')
+  await page.mouse.move(box.x + 310, (low + high) / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 310, low - 12, { steps: 5 })
+  await page.mouse.up()
+  await expect(way).toContainText('Slow start')
+  for (let i = 0; i < 14; i++) await lane.press('[')
+  await expect(way).toContainText('Fast start')
+  await way.click()
+  await page.getByRole('option', { name: 'Hold, then jump' }).click()
+  await expect(way).toContainText('Hold')
+  await expect(page.locator('.studio-status')).toContainText('No problems')
+})
+
+test('puts effects on the master, and automates them', async ({ studio: page }) => {
+  await workspace(page, 'Mix')
+  const master = page.locator('.strip-master')
+  await master.getByRole('button', { name: /^Add/ }).click()
+  await page.getByRole('menuitem', { name: /EQ band/ }).click()
+  await master.locator('.chain-slot', { hasText: 'EQ band' }).click()
+  const editor = page.locator('.chain-editor')
+  await editor.getByRole('radio', { name: 'High shelf' }).or(editor.getByRole('button', { name: 'High shelf' })).first().click()
+  await expect(master.locator('.chain-slot').first()).toContainText('High shelf')
+  // A shelf has no width to set.
+  await expect(editor.getByRole('slider')).toHaveCount(2)
+  await editor.getByRole('button', { name: 'Automate' }).click()
+  await page.getByRole('menuitem', { name: 'Gain' }).click()
+  await expect(page.getByRole('application', { name: 'Master, High shelf: gain' })).toBeVisible()
+  await expect(page.locator('.studio-status')).toContainText('No problems')
+})

@@ -1,7 +1,8 @@
 // Standard MIDI files, in and out.
 import type { SongChannel, SongSource } from 'soundplan'
 import { DRUM_KIT } from './kit'
-import { clamp, compile, midiName, packNote, round, slug, timingOf } from './song'
+import { signatureOf } from './notation'
+import { clamp, compile, keyIn, midiName, packNote, round, slug, timingOf } from './song'
 
 class Reader {
   at = 0
@@ -86,6 +87,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
   file.at = 8 + header
   const tempos: { tick: number; bpm: number }[] = []
   const meters: { tick: number; beats: number; unit: number }[] = []
+  const signatures: { tick: number; tonic: number; minor: boolean }[] = []
   const parts: MidiPart[] = []
   for (let t = 0; t < tracks && file.left >= 8; t++) {
     const kind = file.text(4)
@@ -114,6 +116,11 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
         if (type === 0x03) label = file.text(length).trim()
         else if (type === 0x51 && length === 3) tempos.push({ tick, bpm: 60_000_000 / ((file.byte() << 16) | (file.byte() << 8) | file.byte()) })
         else if (type === 0x58) meters.push({ tick, beats: file.byte(), unit: 2 ** file.byte() })
+        else if (type === 0x59 && length === 2) {
+          const sharps = (file.byte() << 24) >> 24
+          const minor = file.byte() === 1
+          if (Math.abs(sharps) <= 7) signatures.push({ tick, tonic: (((sharps * 7 + (minor ? 9 : 0)) % 12) + 12) % 12, minor })
+        }
         file.at = next
         continue
       }
@@ -164,6 +171,15 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     if (barLines.length > 4000) throw Error('The MIDI file is too long')
   }
   const loopBars = barLines.length - 1
+  signatures.sort((a, b) => a.tick - b.tick)
+  const keys: [number, number, boolean][] = []
+  for (let bar = 0; bar < loopBars; bar++) {
+    // A change inside a bar counts from the next one.
+    const now = signatures.findLast((s) => toStep(s.tick) <= barLines[bar]!)
+    if (now && (keys.at(-1)?.[1] !== now.tonic || keys.at(-1)?.[2] !== now.minor)) keys.push([bar, now.tonic, now.minor])
+  }
+  // Programs write C major when nobody has set a key. Alone, it says nothing.
+  if (keys.length === 1 && !keys[0]![1] && !keys[0]![2]) keys.pop()
   tempos.sort((a, b) => a.tick - b.tick)
   const tempo: [number, number][] = []
   for (const t of tempos) {
@@ -212,6 +228,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     ...{ name: slug(name), bpm, swing: 0, stepsPerBeat, beatsPerBar: 4, loopBars, masterGainDb: -6, loop: false, humanize: 0 },
     ...(tempo.length > 1 ? { tempo } : {}),
     ...(meter.length ? { meter } : {}),
+    ...(keys.length ? { keys } : {}),
     ...{ channels, patterns },
   }
 }
@@ -261,6 +278,10 @@ export function writeMidi(song: SongSource, conditions: readonly string[] = [], 
   })
   for (const [bar, beats, unit] of song.meter?.length && song.meter[0]![0] === 0 ? song.meter : [[0, song.beatsPerBar, 4] as const, ...(song.meter ?? [])])
     conductor.push({ tick: tick(timing.barSteps[bar] ?? 0), order: 0, data: [0xff, 0x58, 4, beats, Math.log2(unit), 24, 8] })
+  for (const bar of new Set([0, ...(song.keys ?? []).map(([at]) => at)])) {
+    const key = keyIn(song, bar)
+    if (key) conductor.push({ tick: tick(timing.barSteps[bar] ?? 0), order: 0, data: [0xff, 0x59, 2, signatureOf(key.tonic, key.minor) & 255, Number(key.minor)] })
+  }
   for (const section of song.sections ?? []) conductor.push({ tick: tick(timing.barSteps[section.entry] ?? 0), order: 1, data: text(6, section.name) })
   const tracks = [track(conductor)]
   song.channels.forEach((channel, i) => {

@@ -74,6 +74,8 @@ export interface Played {
   /** The step it was heard at, fractions included. */
   from: number
   seconds: number
+  /** What the pitch wheel did, in seconds after the attack and cents. */
+  bend?: readonly (readonly [seconds: number, cents: number])[]
 }
 export interface Span {
   from: number
@@ -135,7 +137,10 @@ export function writePlayed(song: SongDraft, channel: number, played: Played, op
       for (const name of names) if (song.patterns[name] && !usesOf(song as Doc['song'], name)) delete song.patterns[name]
     }
   }
-  const key = putNote(song, channel, { step, midi, length, velocity: round(velocity, 2), ...(delay ? { fx: { delay } } : {}) })
+  const start = timing.secondsAt(from)
+  const curve = new Map((song.channels[channel]?.sample ? (played.bend ?? []) : []).map(([after, cents]) => [round(timing.stepAt(start + after) - from, 2), Math.round(cents)] as const))
+  const fx = { ...(delay ? { delay } : {}), ...(curve.size ? { pitchCurve: [...curve] } : {}) }
+  const key = putNote(song, channel, { step, midi, length, velocity: round(velocity, 2), ...(delay || curve.size ? { fx } : {}) })
   return key === undefined ? null : { step, midi }
 }
 /** Let the song run on for a recording that reaches its end. */

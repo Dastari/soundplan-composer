@@ -4,7 +4,8 @@ import { EmptyState } from 'glass-ux/empty-state'
 import { Menu } from 'glass-ux/menu'
 import { Segmented } from 'glass-ux/segmented'
 import { Select } from 'glass-ux/select'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
+import { Switch } from 'glass-ux/switch'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
 import type { SongChannel, Zone } from 'soundplan'
 import { engine, useTransport } from '~/audio/engine'
 import { bankInstruments } from '~/model/files'
@@ -247,6 +248,17 @@ function PadSettings({ kit, channel, index }: { kit: PadNames; channel: SongChan
     hear()
   }
   const changed = !!studio().doc.kits?.[channel.sample!]
+  const sound = own[channel.sample!] ?? bankInstruments[channel.sample!]
+  const rings = !!(zone?.ring ?? sound?.ring)
+  /** Give every recording of the pad a setting, or take it away. */
+  const all = (label: string, key: 'cents' | 'gain' | 'pan' | 'chokeGroup' | 'release', value: number | undefined) =>
+    editPad(label, index, midi, (z) => z.map(({ [key]: _, ...rest }) => (value === undefined ? rest : { ...rest, [key]: value }) as Zone), { key })
+  const field = (name: string, props: Omit<ComponentProps<typeof Num>, 'onChange'>, onChange: (v: number | undefined) => unknown) => (
+    <span className="bar-field">
+      {name}
+      <Num {...props} onChange={(v) => void onChange(v)} />
+    </span>
+  )
   return (
     <div className="pad-settings" role="group" aria-label={`${padName(kit, midi)} pad`}>
       <div className="pad-settings-row">
@@ -260,7 +272,7 @@ function PadSettings({ kit, channel, index }: { kit: PadNames; channel: SongChan
           value={bank ? 'b' : 'a'}
           onValueChange={(v) => useLive.setState({ bank: v === 'b' ? 1 : 0, pad: BANKS[v === 'b' ? 1 : 0]![0]! })}
         />
-        <strong className="pad-settings-name">{padName(kit, midi)}</strong>
+        <Select {...{ size: 'sm', width: 'full', options, value }} aria-label="Pad sound" placeholder="Own audio" onValueChange={(v) => v && pick(v)} />
         <Button {...{ size: 'sm', variant: 'ghost', icon: <IconUpload />, tooltip: 'Use an audio file' }} aria-label="Use an audio file for this pad" onClick={() => void load()} />
         <Button
           {...{ size: 'sm', variant: 'ghost', icon: <IconRotateCcw />, tooltip: 'Put the pad back' }}
@@ -269,24 +281,21 @@ function PadSettings({ kit, channel, index }: { kit: PadNames; channel: SongChan
           onClick={() => editPad('Reset pad', index, midi, () => zonesFor({ midi }, midi, own), { name: padName(kitOf({ instruments: {} }, DRUM_KIT)!, midi) })}
         />
       </div>
-      <div className="pad-settings-row">
-        <Select {...{ size: 'sm', width: 'full', options, value }} aria-label="Pad sound" placeholder="Own audio" onValueChange={(v) => v && pick(v)} />
-      </div>
-      <div className="pad-settings-row">
-        <span className="bar-field">
-          Tune
-          <Num
-            {...{ label: 'Pad tuning', value: zone?.cents ?? 0, min: -2400, max: 2400, step: 10, unit: 'cents' }}
-            onChange={(v) => editPad('Tune pad', index, midi, (z) => z.map(({ cents: _, ...rest }) => (v ? { ...rest, cents: Math.round(v) } : rest)), { key: 'tune' })}
-          />
-        </span>
+      <div className="pad-settings-grid">
+        {field('Tune', { label: 'Pad tuning', value: zone?.cents ?? 0, min: -2400, max: 2400, step: 10, unit: 'ct' }, (v) => all('Tune pad', 'cents', v ? Math.round(v) : undefined))}
+        {field('Level', { label: 'Pad level', value: Math.round((zone?.gain ?? 1) * 100), min: 0, max: 400, unit: '%' }, (v) => all('Change pad level', 'gain', v === undefined || v === 100 ? undefined : v / 100))}
+        {field('Pan', { label: 'Pad pan', value: zone?.pan ?? 0, min: -1, max: 1, step: 0.05, digits: 2 }, (v) => all('Pan pad', 'pan', v || undefined))}
+        {field('Fade', { label: 'Pad fade', value: zone?.release ?? sound?.release ?? 0.6, min: 0.02, max: 20, step: 0.05, digits: 2, unit: 's', disabled: rings }, (v) => v && all('Change pad fade', 'release', v))}
         <span className="bar-field">
           Ring
-          <Num
-            {...{ label: 'Pad ring', value: zone?.release ?? own[channel.sample!]?.release ?? 0.6, min: 0.02, max: 20, step: 0.05, digits: 2, unit: 's' }}
-            onChange={(v) => v && editPad('Change pad ring', index, midi, (z) => z.map((o) => ({ ...o, release: v })), { key: 'ring' })}
+          <Switch
+            size="sm"
+            aria-label="Ring out"
+            checked={rings}
+            onCheckedChange={(on) => editPad('Change ring out', index, midi, (z) => z.map(({ ring: _, ...rest }) => (on === !!sound?.ring ? rest : { ...rest, ring: on })))}
           />
         </span>
+        {field('Choke', { label: 'Pad choke group', value: zone?.chokeGroup, min: 1, max: 99, placeholder: '–' }, (v) => all('Change choke group', 'chokeGroup', v === undefined ? undefined : Math.round(v)))}
       </div>
     </div>
   )

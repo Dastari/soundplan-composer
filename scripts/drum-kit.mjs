@@ -71,6 +71,11 @@ const NOTES = [
   [75, 'claves', 0, 0.5], [76, 'woodblock', 0, 0.5], [77, 'woodblock', -500, 0.6], [80, 'mutetriangle', 0, 0.4], [81, 'triangle', 0, 2.6], [82, 'shaker2', 0, 0.3], [83, 'sleigh', 0, 1],
 ]
 
+/** Cymbals and the triangle sound to their end, however short the note. */
+const RINGS = [49, 51, 52, 53, 57, 59, 81]
+/** The hats are one pair of cymbals, so each stroke silences the last. */
+const HATS = [42, 44, 46]
+
 const sha = (data) => createHash('sha256').update(data).digest('hex')
 const ffmpeg = (args, input) =>
   new Promise((ok, fail) => {
@@ -174,7 +179,14 @@ export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMI
   ledger.sort((a, b) => (a.collection === 'kit') - (b.collection === 'kit') || (a.collection === 'kit' ? a.file.localeCompare(b.file) : 0))
   instruments.drumKit = {
     ...{ attack: 0.001, release: 0.6, oneShot: true },
-    zones: NOTES.flatMap(([root, name, cents, release]) => layers[name].map(({ file, min }) => ({ file, root, min, release, ...(cents ? { cents } : {}) }))),
+    zones: NOTES.flatMap(([root, name, cents, release]) =>
+      layers[name].map(({ file, min }) => ({
+        ...{ file, root, min, release },
+        ...(cents ? { cents } : {}),
+        ...(RINGS.includes(root) ? { ring: true } : {}),
+        ...(HATS.includes(root) ? { chokeGroup: 1 } : {}),
+      })),
+    ),
   }
   await writeFile(join(bankDir, 'instruments.json'), JSON.stringify(instruments))
   await writeFile(join(bankDir, 'ledger.json'), JSON.stringify(ledger, null, 1) + '\n')

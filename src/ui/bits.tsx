@@ -34,13 +34,14 @@ export interface NumProps {
   unit?: string
   digits?: number
   placeholder?: string
+  disabled?: boolean
   /** Undefined when an optional value is cleared. */
   onChange: (value: number | undefined) => void
 }
-export function Num({ label, value, min, max, step = 1, unit, digits = 3, placeholder, onChange }: NumProps) {
+export function Num({ label, value, min, max, step = 1, unit, digits = 3, placeholder, disabled = false, onChange }: NumProps) {
   return (
     <NumberField
-      {...{ size: 'sm', width: 'full', min, max, step, steppers: false }}
+      {...{ size: 'sm', width: 'full', min, max, step, steppers: false, disabled }}
       {...(unit ? { unit } : {})}
       {...(placeholder ? { placeholder } : {})}
       format={{ maximumFractionDigits: digits, useGrouping: false }}

@@ -131,3 +131,30 @@ describe('replacing', () => {
     expect(at(bars * 48 + 100)).toBe(bars + 3)
   })
 })
+
+describe('rings and chokes', () => {
+  it('lets the cymbals of the kit ring, and has one hat silence another', () => {
+    for (const midi of [49, 51, 52, 53, 57, 59]) expect(padZones({}, DRUM_KIT, midi).every((z) => z.ring)).toBe(true)
+    for (const midi of [42, 44, 46]) expect(padZones({}, DRUM_KIT, midi).every((z) => z.chokeGroup === 1)).toBe(true)
+    for (const midi of [36, 38, 41]) expect(padZones({}, DRUM_KIT, midi).some((z) => z.ring || z.chokeGroup)).toBe(false)
+    // A copy in a project, and a piece on another pad, keep them.
+    const copy = ownKit(doc(kitSong()), DRUM_KIT)
+    expect(copy.add!.instruments[copy.name]!.zones!.filter((z) => z.ring)).toHaveLength(padZones({}, DRUM_KIT, 49).length + [51, 52, 53, 57, 59, 81].reduce((n, midi) => n + padZones({}, DRUM_KIT, midi).length, 0))
+    expect(zonesFor({ midi: 49 }, 60, {}).every((z) => z.ring && z.root === 60)).toBe(true)
+  })
+})
+
+describe('the pitch wheel', () => {
+  const sampled = produce(blankSong(), (d) => void (d.channels[0] = { patch: 'pluck', sample: 'grand', vol: 0.8, patterns: [] }))
+  // A step is 0.05 s.
+  const bend = [[0, 0], [0.1, 0], [0.2, 200], [5, 0]] as const
+  const curve = (song: SongSource) => placedNotes(song, 0)[0]!.fx?.pitchCurve
+  it('is written as the pitch curve of the note, as far as the note goes', () => {
+    expect(curve(play(sampled, [{ from: 12, seconds: 0.4, bend }]))).toEqual([[0, 0], [2, 0], [4, 200]])
+  })
+  it('is left out where a synth cannot play it, and where nobody touched it', () => {
+    const synth = produce(blankSong(), (d) => void (d.channels[0] = { patch: 'subtractive', vol: 0.8, patterns: [] }))
+    expect(curve(play(synth, [{ from: 12, seconds: 0.4, bend }]))).toBeUndefined()
+    expect(curve(play(sampled, [{ from: 12, seconds: 0.4, bend: [] }]))).toBeUndefined()
+  })
+})

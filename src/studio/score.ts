@@ -3,7 +3,7 @@ import { toast } from 'glass-ux/toast'
 import { create } from 'zustand'
 import { openNames } from '~/model/frets'
 import { save } from '~/model/files'
-import { singleDrum, barsOf, dynamicsOf, guessSignature, partScore, type StaffChoice } from '~/model/notation'
+import { singleDrum, barsOf, dynamicsOf, partScore, signaturesOf, type StaffChoice } from '~/model/notation'
 import { channelLabel, hueOf, lookOf, slug, soundName, type Doc } from '~/model/song'
 import type { Line, ScorePart } from '~/ui/engrave'
 import { partVar } from '~/ui/theme'
@@ -20,7 +20,8 @@ interface ScoreView {
 }
 export const useScore = create<ScoreView>(() => ({ view: 'full', hidden: [], scale: 0.9, dynamics: true }))
 
-export const signatureNow = (doc: Doc) => doc.notation?.signature ?? guessSignature(doc.song)
+/** The key signatures of the open score. One that was picked by hand is the one it opens with. */
+export const signatureNow = (doc: Doc) => signaturesOf(doc.song, doc.notation?.signature)
 const NO_MARKS: ReadonlyMap<number, string> = new Map()
 export function scorePart(doc: Doc, channel: number, dynamics: boolean, override?: StaffChoice): ScorePart {
   const { song } = doc

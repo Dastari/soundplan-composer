@@ -3,7 +3,7 @@
 import type { RowEffects, SongSource } from 'soundplan'
 import { fingering, tuningOf, type Fret, type Tuning } from './frets'
 import { kitOf } from './kit'
-import { barStart, placedNotes, timingOf, type Doc, type Placed } from './song'
+import { barStart, keyIn, placedNotes, timingOf, type Doc, type Placed } from './song'
 
 /** Ticks to a quarter note. Divides into 64ths and into triplet 32nds. */
 export const Q = 48
@@ -144,17 +144,20 @@ export const signatureOf = (tonic: number, minor: boolean) => {
   return minor && sharps === 6 ? -6 : sharps
 }
 const keyCache = new WeakMap<SongSource, number>()
-/** The key a song sounds in, as a signature. */
+/** The key a song opens in, as a signature. */
 export function guessSignature(song: SongSource): number {
   const known = keyCache.get(song)
   if (known !== undefined) return known
   let best = 0
-  if (song.markers) best = signatureOf(song.markers.tonic, song.markers.minor)
+  const named = keyIn(song, 0)
+  if (named) best = signatureOf(named.tonic, named.minor)
   else {
+    // What comes after a change of key says nothing about the start.
+    const until = song.keys?.length ? barStart(timingOf(song), song.keys[0]![0]) : Infinity
     const weight = Array<number>(12).fill(0)
     song.channels.forEach((channel, c) => {
       if (/kit|kick|snare|hat|crash|drum|tom|floor/i.test(channel.sample ?? '')) return
-      for (const note of placedNotes(song, c)) if (note.midi >= 0) weight[note.midi % 12]! += Math.min(note.length / song.stepsPerBeat, 4)
+      for (const note of placedNotes(song, c)) if (note.midi >= 0 && note.start < until) weight[note.midi % 12]! += Math.min(note.length / song.stepsPerBeat, 4)
     })
     const mean = weight.reduce((a, b) => a + b, 0) / 12
     let top = -Infinity
@@ -174,6 +177,23 @@ export function guessSignature(song: SongSource): number {
   }
   keyCache.set(song, best)
   return best
+}
+
+/** A signature for the whole piece, or one for every bar where the key changes. */
+export type Signatures = number | readonly number[]
+export const signatureAt = (signatures: Signatures, bar: number) => (typeof signatures === 'number' ? signatures : (signatures[bar] ?? signatures.at(-1) ?? 0))
+const lineCache = new WeakMap<SongSource, Map<number, Signatures>>()
+/** The signature of every bar, from the one the piece opens with. The same answer for the same song, so it can be compared. */
+export function signaturesOf(song: SongSource, opening = guessSignature(song)): Signatures {
+  if (!song.keys?.some(([bar]) => bar > 0)) return opening
+  const known = lineCache.get(song) ?? new Map<number, Signatures>()
+  lineCache.set(song, known)
+  const list = known.get(opening) ?? Array.from({ length: song.loopBars }, (_, bar) => {
+    const change = song.keys!.findLast(([at]) => at > 0 && at <= bar)
+    return change ? signatureOf(change[1], change[2]) : opening
+  })
+  known.set(opening, list)
+  return list
 }
 
 const LETTERS = ['F', 'C', 'G', 'D', 'A', 'E', 'B']
@@ -476,7 +496,7 @@ function handSplit(midis: readonly number[]): number {
 }
 
 export interface NotationOptions {
-  signature: number
+  signature: Signatures
   choice: StaffChoice
   /** Chosen from the timing when it is missing. */
   finest?: Finest | undefined
@@ -549,7 +569,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
     const drum = kind === 'drums' ? (DRUM_PLACES[single ?? note.midi] ?? HIT) : undefined
     const fret = frets?.get(note)
     if (frets && !fret) outside++
-    const name = drum ? { letter: drum.letter, octave: drum.octave, alter: 0 } : spell(note.midi, signature)
+    const name = drum ? { letter: drum.letter, octave: drum.octave, alter: 0 } : spell(note.midi, signatureAt(signature, bar))
     sounds.push({
       ...{ from, to, feet: !!drum?.feet, grace: !!note.fx?.grace },
       head: { key: note.key, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum?.shape ? { shape: drum.shape } : {}) },
@@ -598,7 +618,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
         const target = result[0]!.events.find((e) => e.heads.length && span.from + e.at >= s.from - 0.5) ?? result[0]!.events.findLast((e) => e.heads.length)
         target?.grace.push({ ...s.head, sign: null, from: false, to: false })
       }
-      sign(result, signature, stave)
+      sign(result, signatureAt(signature, b), stave)
       return { voices: result }
     })
   })

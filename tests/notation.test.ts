@@ -4,7 +4,7 @@ import type { SongSource } from 'soundplan'
 import { describe, expect, it } from 'vitest'
 import { fingering, tuningOf } from '../src/model/frets'
 import { writeMusicXml, writeTextTab } from '../src/model/musicxml'
-import { barsOf, barTicks, guessSignature, partScore, signatureOf, spell, type StaffChoice, type VoiceBar } from '../src/model/notation'
+import { barsOf, barTicks, guessSignature, partScore, signatureAt, signatureOf, signaturesOf, spell, type StaffChoice, type VoiceBar } from '../src/model/notation'
 import { blankSong, placedNotes } from '../src/model/song'
 
 type Row = [step: number, note: string, length: number, velocity?: number, fx?: object]
@@ -193,5 +193,32 @@ describe('files', () => {
       'Riff', 'Riff, Standard', '', 'E|--------------------|----------|', 'B|--------------------|----------|', 'G|--------------------|----------|',
       'D|--------------------|-2--------|', 'A|-----------0--------|-2--------|', 'E|-0----3-------------|-0--------|',
     ])
+  })
+})
+
+describe('a change of key', () => {
+  // The same G sharp in D major, then as A flat in B flat major, then in a key that has it.
+  const moved = song([[0, 'G#4', 48], [48, 'G#4', 48], [96, 'G#4', 48]], { bars: 3, more: { markers: { tonic: 2, minor: false, entryBar: 0, phraseBars: 1, exit: 'calm' }, keys: [[1, 10, false], [2, 9, false]] } })
+  it('gives each bar its own signature, and spells the notes by it', () => {
+    const signatures = signaturesOf(moved)
+    expect(signatures).toEqual([2, -2, 3])
+    expect(signaturesOf(moved)).toBe(signatures)
+    expect(partScore({ song: moved, instruments: {} }, 0, { signature: signatures, choice: {} }).bars.map(([s]) => show(s!.voices[0]!))).toEqual(['w G#4', 'w Ab4', 'w G4'])
+  })
+  it('keeps a signature that was picked by hand until the key changes', () => {
+    expect(signaturesOf(moved, 0)).toEqual([0, -2, 3])
+    expect(signaturesOf(song([[0, 'C5', 12]]), 4)).toBe(4)
+    expect(signatureAt(4, 9)).toBe(4)
+  })
+  it('hears the opening key only from the notes before the first change', () => {
+    const rows: Row[] = [...[0, 2, 4, 5, 7, 9, 11, 0].map((n, i): Row => [i * 6, `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n]!}4`, 6]), [48, 'F#4', 48], [96, 'C#4', 48]]
+    expect(guessSignature(song(rows, { bars: 3, more: { keys: [[1, 6, false]] } }))).toBe(0)
+  })
+  it('is written into MusicXML once, where it happens', () => {
+    const doc = { title: 'Keys', song: moved, instruments: {} }
+    const signature = signaturesOf(moved)
+    const xml = writeMusicXml(doc, [partScore(doc, 0, { signature, choice: {} })], signature)
+    expect([...xml.matchAll(/<fifths>(-?\d)<\/fifths>/g)].map((m) => m[1])).toEqual(['2', '-2', '3'])
+    expect([...xml.matchAll(/<time>/g)]).toHaveLength(1)
   })
 })

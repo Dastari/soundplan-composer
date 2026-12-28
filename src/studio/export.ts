@@ -1,8 +1,8 @@
-// The export job: what to render, how to encode it, and what came out.
+// The export job: what to render, ringing, how to encode it, and what came out.
 import { zipSync } from 'fflate'
 import { engine, useTransport } from '~/audio/engine'
 import { applyGain, encodeAudio, FORMATS, gainFor, type Bitrate, type Format } from '~/audio/encode'
-import { measure, render, type Loudness, type RenderOptions } from '~/audio/render'
+import { measure, render, ringing, type Loudness, type RenderOptions } from '~/audio/render'
 import { bankInstruments } from '~/model/files'
 import { barStart, channelLabel, slug, timingOf } from '~/model/song'
 import { isHeard, renderingOf, studio, type Rendering } from './store'
@@ -66,6 +66,9 @@ export async function runExport(settings: ExportSettings, progress: (fraction: n
         }
       : {}),
   }
+  // The last cymbal rings to its end, in the mix and in every stem, so that all the files are as long.
+  if (options.tail > 0) options.tail = Math.max(options.tail, await ringing(options))
+  signal.throwIfAborted()
   const audio = async (more: Partial<RenderOptions>) => {
     const buffer = await render({ ...options, ...more })
     const start = settings.seamless ? Math.round((to - from) * buffer.sampleRate) : 0

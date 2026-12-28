@@ -2,7 +2,7 @@ import { Button } from 'glass-ux/button'
 import { Segmented } from 'glass-ux/segmented'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { engine, useTransport } from '~/audio/engine'
-import { barAt, barStart, clamp, clockLabel, pitchClass, positionLabel, timingOf } from '~/model/song'
+import { barAt, barStart, clamp, clockLabel, keyIn, keyName, positionLabel, timingOf } from '~/model/song'
 import { Num } from '~/ui/bits'
 import { useFrame } from '~/ui/canvas'
 import { Knob, showLevel } from '~/ui/dial'
@@ -31,6 +31,7 @@ function Display() {
   const time = useRef<HTMLSpanElement>(null)
   const meter = useRef<HTMLSpanElement>(null)
   const pace = useRef<HTMLSpanElement>(null)
+  const key = useRef<HTMLSpanElement>(null)
   const song = useSong()
   const { loop, loopOn } = useStudio()
   const section = useTransport((s) => s.section)
@@ -48,9 +49,10 @@ function Display() {
     const beat = timing.beatAt(step)
     const bar = barAt(timing, step)
     write(meter.current, `${Math.round((barStart(timing, bar + 1) - barStart(timing, bar)) / beat)}/${Math.round((4 * song.stepsPerBeat) / beat)}`)
+    const named = keyIn(song, bar)
+    write(key.current, named ? keyName(named) : 'Not set')
     if (mapped) write(pace.current, `${(60 / (timing.secondsAt(step + song.stepsPerBeat) - seconds)).toFixed(1)} now`)
   })
-  const key = song.markers ? `${pitchClass(song.markers.tonic)} ${song.markers.minor ? 'minor' : 'major'}` : 'Not set'
   const range = queued
     ? `${queued} next`
     : section
@@ -92,7 +94,7 @@ function Display() {
       </button>
       <button type="button" className="display-cell" data-cell="key" onClick={settings} aria-description="Open song settings">
         <span className="display-label">Key</span>
-        <span className="display-value">{key}</span>
+        <span ref={key} className="display-value" />
       </button>
       <button
         type="button"
