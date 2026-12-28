@@ -2,6 +2,8 @@
 
 A studio in the browser for writing [Soundplan](https://github.com/Dastari/soundplan) music. It ships with every Soundplan sample, a drum kit and 68 songs to open and take apart.
 
+**[Open the studio](https://dastari.github.io/soundplan-composer/)**
+
 ![The compose workspace](docs/compose.png)
 
 ## Run it
@@ -25,6 +27,8 @@ For a site of plain files, such as GitHub Pages, give the path it will live at. 
 ```sh
 COMPOSER_BASE=/soundplan-composer/ pnpm build
 ```
+
+`.github/workflows/pages.yml` does this for every push to `main` that passes its checks.
 
 The server only sends files. Projects and imported audio stay in the browser's own storage. MIDI keyboards need HTTPS or localhost, because browsers only allow Web MIDI there.
 
