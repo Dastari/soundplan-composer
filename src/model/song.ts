@@ -575,6 +575,7 @@ export function rescaleSteps(song: SongDraft, stepsPerBeat: number): boolean {
   }
   for (const list of [song.tempo, song.intensity, song.pedal]) for (const p of list ?? []) p[0] = at(p[0])
   for (const channel of song.channels) points(channel.automation as Record<string, [number, number][]> | undefined)
+  points(song.master?.automation as Record<string, [number, number][]> | undefined)
   for (const layer of song.recording ?? []) {
     points(layer.automation as Record<string, [number, number][]> | undefined)
     for (const clip of layer.clips) clip.step = at(clip.step)
@@ -593,3 +594,17 @@ export const blankSong = (name = 'untitled'): SongSource => ({
   ],
   patterns: {},
 })
+
+// ---- Keys ----------------------------------------------------------------------------------------
+
+export interface Key {
+  tonic: number
+  minor: boolean
+}
+/** The key the score names for a bar: the last change, or before them the key of the song. */
+export function keyIn(song: Pick<SongSource, 'keys' | 'markers'>, bar: number): Key | undefined {
+  const change = song.keys?.findLast(([at]) => at <= bar)
+  if (change) return { tonic: change[1], minor: change[2] }
+  return song.markers && { tonic: song.markers.tonic, minor: song.markers.minor }
+}
+export const keyName = ({ tonic, minor }: Key) => `${pitchClass(tonic)} ${minor ? 'minor' : 'major'}`

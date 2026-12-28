@@ -1,5 +1,6 @@
 // Insert and remove whole bars across every part of a score.
 import type { SongSource } from 'soundplan'
+import { bend } from './shapes'
 import { barStart, blockAt, round, splitBlock, timingOf, type SongDraft } from './song'
 
 type Point = [number, ...unknown[]]
@@ -13,7 +14,7 @@ function pointLists(song: SongDraft): { owner: Record<string, unknown>; key: str
   take(song, 'tempo')
   take(song, 'intensity')
   take(song, 'pedal')
-  for (const part of [...song.channels, ...(song.recording ?? [])])
+  for (const part of [...song.channels, ...(song.recording ?? []), ...(song.master ? [song.master] : [])])
     for (const name of Object.keys(part.automation ?? {})) take(part.automation, name)
   return lists
 }
@@ -33,7 +34,7 @@ export function insertBars(song: SongDraft, at: number, count: number) {
   })
   // A value set exactly on the line belongs to the music that moves. The first one also covers the new bars.
   for (const { list } of pointLists(song)) for (const p of list) if (p[0] >= step && p[0] > 0) p[0] += steps
-  for (const m of song.meter ?? []) if (m[0] >= at && m[0] > 0) m[0] += count
+  for (const m of [...(song.meter ?? []), ...(song.keys ?? [])]) if (m[0] >= at && m[0] > 0) m[0] += count
   for (const layer of song.recording ?? []) for (const clip of layer.clips) if (clip.step >= step) clip.step += steps
   for (const s of song.sections ?? []) {
     if (s.hold !== undefined && s.hold >= at) s.hold += count
@@ -73,14 +74,12 @@ export function deleteBars(song: SongDraft, from: number, to: number) {
     ]
     owner[key] = next
   }
-  if (song.meter) {
-    const last = song.meter.findLast((m) => m[0] >= from && m[0] <= to)
-    song.meter = [
-      ...song.meter.filter((m) => m[0] < from),
-      ...(last ? [[from, last[1], last[2]] as [number, number, number]] : []),
-      ...song.meter.filter((m) => m[0] > to).map((m) => [m[0] - count, m[1], m[2]] as [number, number, number]),
-    ]
+  const shift = <T extends [number, ...unknown[]]>(list: T[]): T[] => {
+    const last = list.findLast((m) => m[0] >= from && m[0] <= to)
+    return [...list.filter((m) => m[0] < from), ...(last ? [[from, ...last.slice(1)] as T] : []), ...list.filter((m) => m[0] > to).map((m) => [m[0] - count, ...m.slice(1)] as T)]
   }
+  if (song.meter) song.meter = shift(song.meter)
+  if (song.keys) song.keys = shift(song.keys)
   for (const layer of song.recording ?? [])
     layer.clips = layer.clips.filter((c) => c.step < a || c.step >= b).map((c) => (c.step >= b ? { ...c, step: c.step - steps } : c))
   const bar = (n: number) => (n <= from ? n : n >= to ? n - count : from)
@@ -111,19 +110,23 @@ export function resizeSong(song: SongDraft, bars: number) {
     }
     if (song.intensity) song.intensity = song.intensity.filter((p) => p[0] < end)
     if (song.pedal) song.pedal = song.pedal.filter((p) => p[0] <= end)
-    for (const { automation } of [...song.channels, ...(song.recording ?? [])])
+    for (const { automation } of [...song.channels, ...(song.recording ?? []), ...(song.master ? [song.master] : [])])
       for (const [name, list] of Object.entries(automation ?? {})) {
         const next = list.find((p) => p[0] > end)
         const kept = list.filter((p) => p[0] <= end)
         const last = kept.at(-1)
         if (next && (!last || last[0] < end)) {
-          const [from, value] = last ?? next
-          const part = last ? (secondsAt(end) - secondsAt(from)) / (secondsAt(next[0]) - secondsAt(from)) : 0
+          const [from, value, way] = last ?? next
+          const steps = (end - from) / (next[0] - from)
+          const part = !last || way === 'hold' ? 0 : way ? bend(way, steps) : (secondsAt(end) - secondsAt(from)) / (secondsAt(next[0]) - secondsAt(from))
+          // The first stretch of a bent line is a line that is bent less.
+          if (last && typeof way === 'number' && way) last[2] = round(way * steps, 3)
           kept.push([end, round(value + (next[1] - value) * part, 4)])
         }
         automation![name] = kept
       }
     if (song.meter) song.meter = song.meter.filter((m) => m[0] < bars)
+    if (song.keys) song.keys = song.keys.filter((k) => k[0] < bars)
     for (const layer of song.recording ?? []) layer.clips = layer.clips.filter((c) => c.step < end)
     if (song.sections)
       song.sections = song.sections

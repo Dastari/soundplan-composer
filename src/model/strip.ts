@@ -1,10 +1,11 @@
 // Insert chains on a channel, layer or bus. Automation names an insert by its place, so it moves along.
-import type { Insert } from 'soundplan'
-import { freshInsert } from './inserts'
+import type { Insert, Shape } from 'soundplan'
+import { freshInsert, paramsOf, type InsertChoice } from './inserts'
 
+export type PointDraft = [step: number, value: number, shape?: Shape]
 export interface StripDraft {
   inserts?: Insert[] | undefined
-  automation?: Record<string, [number, number][]> | undefined
+  automation?: Record<string, PointDraft[]> | undefined
 }
 function remap(strip: StripDraft, change: (index: number) => number | null) {
   if (!strip.automation) return
@@ -31,6 +32,18 @@ export function moveInsert(strip: StripDraft, from: number, to: number) {
   const [insert] = list.splice(from, 1)
   list.splice(to, 0, insert!)
   remap(strip, (i) => (i === from ? to : from < i && i <= to ? i - 1 : to <= i && i < from ? i + 1 : i))
+}
+/** Pick one of an insert's named options. The first one is not written. */
+export function chooseInsert(strip: StripDraft, index: number, choice: InsertChoice, value: string) {
+  const insert = strip.inserts?.[index] as Record<string, unknown> | undefined
+  if (!insert) return
+  if (value === choice.options[0]!.value) delete insert[choice.key]
+  else insert[choice.key] = value
+  // The other mode can have another range.
+  for (const { key, min, max } of paramsOf(insert as unknown as Insert)) {
+    const now = insert[key]
+    if (typeof now === 'number') insert[key] = Math.min(max, Math.max(min, now))
+  }
 }
 /** Setting an optional value back to undefined also removes its drawing, which would have nothing to move. */
 export function setInsert(strip: StripDraft, index: number, key: string, value: number | undefined) {

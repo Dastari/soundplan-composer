@@ -214,6 +214,7 @@ function ChannelGroup() {
             { value: 'normal', label: 'From the instrument' },
             { value: 'short', label: 'Short' },
             { value: 'oneShot', label: 'One shot' },
+            { value: 'ring', label: 'Rings out' },
             { value: 'bowed', label: 'Bowed' },
           ]}
           onChange={(v) =>
@@ -230,6 +231,19 @@ function ChannelGroup() {
               if (v === undefined) delete c.chokeGroup
               else c.chokeGroup = Math.round(v)
             })
+          }
+        />
+        <PropNum
+          {...{ label: 'Ahead or behind', value: channel.offsetMs, min: -100, max: 100, step: 1, unit: 'ms', placeholder: '0' }}
+          onChange={(v) =>
+            set(
+              'Change timing',
+              (c) => {
+                if (v) c.offsetMs = round(v, 1)
+                else delete c.offsetMs
+              },
+              'offset',
+            )
           }
         />
         <PropSwitch label="Machine-tight" checked={!!channel.locked} onChange={(on) => set('Change timing', (c) => void (on ? (c.locked = true) : delete c.locked))} />

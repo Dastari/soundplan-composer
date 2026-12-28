@@ -237,3 +237,26 @@ test('a clip of a recorded layer plays by itself, from the button or from a plac
   await page.getByRole('button', { name: /^Clip 2,/ }).click()
   await expect(line).toBeHidden()
 })
+
+test('the desk can be worked while a song with placed notes plays', async ({ studio: page }) => {
+  const song = {
+    name: 'placed', bpm: 120, swing: 0, stepsPerBeat: 4, beatsPerBar: 4, loopBars: 4, humanize: 0, masterGainDb: -6,
+    markers: { tonic: 2, minor: false, entryBar: 0, phraseBars: 4, exit: 'calm' },
+    channels: [{ sample: 'grand', patch: 'pluck', vol: 0.6, pan: 0.1, inserts: [{ type: 'compressor', threshold: -18, ratio: 2 }], patterns: ['a', 'a', 'a', 'a'] }],
+    patterns: { a: { steps: 16, notes: [[0, 'D3', 8, 0.8, { pan: -0.4 }], [8, 'A3', 8]] } },
+  }
+  const chooser = page.waitForEvent('filechooser')
+  await menu(page, 'File', /^Import/)
+  await (await chooser).setFiles({ name: 'placed.song.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(song)) })
+  await workspace(page, 'Mix')
+  await button(page, 'Play').click()
+  await expect.poll(() => seconds(page), { timeout: 20_000 }).toBeGreaterThan(0.5)
+  const strip = page.locator('.mixer-strips .strip').first()
+  // An error on the way to the sound reaches the page, which fails the test.
+  await strip.getByRole('slider', { name: /level/i }).first().press('ArrowDown')
+  await strip.locator('.chain-slot').first().click()
+  await page.locator('.chain-editor').getByRole('slider').first().press('ArrowDown')
+  const at = await seconds(page)
+  await expect.poll(() => seconds(page), { timeout: 20_000 }).not.toBe(at)
+  await expect(button(page, 'Pause')).toBeVisible()
+})

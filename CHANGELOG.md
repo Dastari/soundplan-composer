@@ -8,6 +8,17 @@
 - A clip of a recorded layer has a **Play** button. A click on its waveform plays from there, and <kbd>Space</kbd> stops it. While the song goes through the clip, a line shows where it is.
 - The value of a dial or a fader can be typed: double-click it, or press <kbd>Enter</kbd> on the dial. It reads what the dial shows, such as `-3 dB`, `250 ms`, `1.2 kHz`, `L 20` or `held`.
 - The time signature in the transport is a seven-segment display, like the tempo.
+- Soundplan 0.19.0.
+- Lines in the automation and in the curves of a note can bend, or hold until the next point. Drag the diamond on a line to bend it, or choose the line after a point in the toolbar.
+- The master has a rack of inserts of its own, and they can be automated. Its hall and echo are dials.
+- New inserts: a high-gain amplifier, an echo in time with the song, shelves for the equaliser, and high-pass and band-pass filters.
+- A note can have its own pan, palm mute and release: lanes in the piano roll, and the codes `P`, `M` and `F` in the tracker.
+- A channel can play up to 100 ms ahead of the beat or behind it.
+- Cymbals ring to their end, and the hi-hats cut each other off. A pad has a level, a pan, a choke group and a **Ring** switch, and so does a zone of an instrument.
+- Notes played by hand go through the channel, with its inserts, sends and automation. The pitch wheel of a MIDI keyboard bends them, and the bend is recorded.
+- The key can change in the middle of a song, under **File → Song settings**. The sheet music shows the change and warns of it at the end of a line. MIDI and MusicXML carry it.
+- Recorded layers follow the intensity that is written in the song, in exports too.
+- An export goes on until the last ringing sound has ended, and stems are as long as the mix.
 - **View → Reset** brings back the first layout, with an undo.
 - The studio can be built as plain files for a site such as GitHub Pages.
 - Fixed: the arrangement, tracker, piano roll and automation kept an old picture after they scrolled by themselves, so the arrangement could show notes at the playhead that the song was not playing.

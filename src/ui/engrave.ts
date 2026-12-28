@@ -3,7 +3,7 @@ import {
   Accidental, Articulation, BarlineType, Beam, Bend, Dot, Formatter, GhostNote, GraceNote, GraceNoteGroup, Renderer, Stave, StaveConnector, StaveNote, StaveTie,
   Stem, TabNote, TabSlide, TabStave, TabTie, Tremolo, Tuplet, Vibrato, Voice, type Note, type StemmableNote,
 } from 'vexflow/bravura'
-import { barTicks, Q, type BarInfo, type Clef, type Head, type NoteEvent, type PartScore, type Stave as WrittenStave, type VoiceBar } from '~/model/notation'
+import { barTicks, Q, signatureAt, type BarInfo, type Clef, type Head, type NoteEvent, type PartScore, type Signatures, type Stave as WrittenStave, type VoiceBar } from '~/model/notation'
 
 export interface ScorePart extends PartScore {
   name: string
@@ -59,20 +59,30 @@ function barWidth(parts: readonly ScorePart[], bar: number, info: BarInfo): numb
 }
 const openingWidth = (signature: number, first: boolean) => 44 + Math.abs(signature) * 9 + (first ? 28 : 0)
 
+/** The naturals that a change of key prints first: those of the old signs that the new key does not keep. */
+const naturalsAt = (from: number, to: number) => (from * to < 0 ? Math.abs(from) : Math.max(0, Math.abs(from) - Math.abs(to)))
+/** Room for a change of key at a bar. */
+const changeWidth = (signature: Signatures, bar: number) => {
+  const [from, to] = [signatureAt(signature, Math.max(0, bar - 1)), signatureAt(signature, bar)]
+  return from === to ? 0 : 14 + (naturalsAt(from, to) + Math.abs(to)) * 9
+}
 /** Break the score into lines that fill a width. */
-export function layLines(parts: readonly ScorePart[], bars: readonly BarInfo[], signature: number, width: number): Line[] {
-  const wants = bars.map((bar, b) => barWidth(parts, b, bar) + (b > 0 && bar.newMetre ? 30 : 0))
+export function layLines(parts: readonly ScorePart[], bars: readonly BarInfo[], signature: Signatures, width: number): Line[] {
+  const wants = bars.map((bar, b) => barWidth(parts, b, bar) + (b > 0 && bar.newMetre ? 30 : 0) + changeWidth(signature, b))
   const lines: Line[] = []
   const named = width > 560
   let at = 0
   while (at < bars.length) {
     const left = at === 0 && named ? 96 : 26
-    const room = width - left - 4 - openingWidth(signature, at === 0)
+    const opening = openingWidth(signatureAt(signature, at), at === 0)
+    const room = width - left - 4 - opening
     let [end, used] = [at, 0]
     while (end < bars.length && (end === at || used + wants[end]! <= room)) used += wants[end++]!
     // A last line of a bar or two keeps its natural width.
-    const stretch = end === bars.length && used < room * 0.7 ? 1.12 : room / used
-    const widths = wants.slice(at, end).map((w, i) => w * stretch + (i === 0 ? openingWidth(signature, at === 0) : 0))
+    // A new key on the next line is announced at the end of this one.
+    const warning = end < bars.length ? changeWidth(signature, end) : 0
+    const stretch = end === bars.length && used < room * 0.7 ? 1.12 : (room - warning) / used
+    const widths = wants.slice(at, end).map((w, i, all) => w * stretch + (i === 0 ? opening : 0) + (i === all.length - 1 ? warning : 0))
     lines.push({ first: at, end, widths, left, ...rowsOf(parts, bars, at, end) })
     at = end
   }
@@ -153,7 +163,7 @@ const bendOf = (h: Head): { cents: number; release: boolean; fret: number } | nu
 const bendLabel = (cents: number) => ({ 1: '½', 2: 'full', 3: '1½', 4: '2' })[Math.round(cents / 100)] ?? '¼'
 
 /** Draw one line of music into an element. `scale` is the size of a unit in pixels. */
-export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePart[]; bars: readonly BarInfo[]; signature: number }, line: Line, scale: number, stepsPerBeat: number): Drawn {
+export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePart[]; bars: readonly BarInfo[]; signature: Signatures }, line: Line, scale: number, stepsPerBeat: number): Drawn {
   const { parts, bars, signature } = score
   host.replaceChildren()
   const width = line.left + line.widths.reduce((a, b) => a + b, 0) + 4
@@ -164,7 +174,6 @@ export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePar
   ctx.setFillStyle('currentColor')
   ctx.setStrokeStyle('currentColor')
   const drawn: Drawn = { places: [], notes: [] }
-  const keySpec = keyOf(signature)
   const ties: StaveTie[] = []
   /** Notes still waiting for the other end of their tie, by row and pitch. */
   const waiting = line.rows.map(() => new Map<string, Loose>())
@@ -175,6 +184,9 @@ export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePar
     const info = bars[b]!
     const barLength = line.widths[b - line.first]!
     const opening = b === line.first
+    const key = signatureAt(signature, b)
+    const before = signatureAt(signature, Math.max(0, b - 1))
+    const after = b === line.end - 1 && b + 1 < bars.length ? signatureAt(signature, b + 1) : key
     const staves = line.rows.map((row) => {
       const part = parts[row.part]!
       const tab = row.stave === 'tab'
@@ -186,9 +198,12 @@ export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePar
         else {
           const { clef, octave } = part.staves[row.stave as number]!
           stave.addClef(clef, 'default', octave ? '8vb' : undefined)
-          if (clef !== 'percussion' && signature) stave.addKeySignature(keySpec)
+          if (clef !== 'percussion' && key) stave.addKeySignature(keyOf(key))
         }
       }
+      const pitched = !tab && part.staves[row.stave as number]!.clef !== 'percussion'
+      if (pitched && !opening && key !== before) stave.addKeySignature(keyOf(key), keyOf(before))
+      if (pitched && after !== key) stave.setEndKeySignature(keyOf(after), keyOf(key))
       if (info.newMetre && !tab) stave.addTimeSignature(`${info.metre.beats}/${info.metre.unit}`)
       stave.setBegBarType(BarlineType.NONE)
       stave.setEndBarType(b === bars.length - 1 ? BarlineType.END : BarlineType.SINGLE)
@@ -235,7 +250,8 @@ export function drawLine(host: HTMLDivElement, score: { parts: readonly ScorePar
     })
     const formatter = new Formatter()
     for (const group of groups) formatter.joinVoices(group)
-    formatter.format(voices, Math.max(20, x + barLength - start - 14))
+    const until = Math.min(...staves.map((s) => s.getNoteEndX()))
+    formatter.format(voices, Math.max(20, until - start - 14))
 
     for (const stave of staves) stave.setContext(ctx).draw()
     let cursor = 0

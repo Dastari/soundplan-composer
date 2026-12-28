@@ -18,6 +18,7 @@ import { importAudio } from '~/studio/session'
 import { edit, studio, useStudio } from '~/studio/store'
 import { Num, Prop, PropNum, PropSwitch, PropText } from '~/ui/bits'
 import { Canvas, drag } from '~/ui/canvas'
+import { showPan } from '~/ui/dial'
 import { Device } from './synth'
 
 type Instrument = InstrumentMap[string]
@@ -75,7 +76,7 @@ export function SamplerEditor({ channel }: { channel: SongChannel }) {
   const copy = () => {
     const next = freeName(name + '-edit', known())
     edit('Copy instrument', (doc) => {
-      doc.instruments[next] = structuredClone({ ...source!, attack: entry!.attack, release: entry!.release, ...(entry!.oneShot ? { oneShot: true } : {}) }) as Draft<Instrument>
+      doc.instruments[next] = structuredClone({ ...source!, attack: entry!.attack, release: entry!.release, ...(entry!.oneShot ? { oneShot: true } : {}), ...(entry!.ring ? { ring: true } : {}) }) as Draft<Instrument>
       const c = doc.song.channels[studio().channel]
       if (c) c.sample = next
     })
@@ -138,13 +139,13 @@ export function SamplerEditor({ channel }: { channel: SongChannel }) {
           />
         )}
       </Device>
-      {zone && <ZoneEditor key={zone.file + at} {...{ zone, channel }} edit={mine ? (label, recipe, key) => change(label, (i) => recipe(i.zones![at]!), key && `${at}-${key}`) : undefined} onRemove={mine ? () => change('Remove sample', (i) => void i.zones!.splice(at, 1)) : undefined} />}
+      {zone && <ZoneEditor key={zone.file + at} {...{ zone, channel, rings: !!(source.ring ?? entry?.ring) }} edit={mine ? (label, recipe, key) => change(label, (i) => recipe(i.zones![at]!), key && `${at}-${key}`) : undefined} onRemove={mine ? () => change('Remove sample', (i) => void i.zones!.splice(at, 1)) : undefined} />}
       {mine && (
         <Device title="Instrument">
           <PropText label="Name" value={name} onCommit={rename} />
           <PropNum {...{ label: 'Attack', value: Math.round(source.attack * 1000), min: 0, max: 5000, unit: 'ms' }} onChange={(v) => change('Change attack', (i) => void (i.attack = (v ?? 0) / 1000), 'attack')} />
           <PropNum {...{ label: 'Release', value: Math.round(source.release * 1000), min: 0, max: 10000, unit: 'ms' }} onChange={(v) => change('Change release', (i) => void (i.release = (v ?? 0) / 1000), 'release')} />
-          <PropSwitch label="Ring out" checked={!!source.oneShot} onChange={(on) => change('Change ring out', (i) => void (on ? (i.oneShot = true) : delete i.oneShot))} />
+          <PropSwitch label="Ring out" checked={!!source.ring} onChange={(on) => change('Change ring out', (i) => setRing(i, on))} />
         </Device>
       )}
     </div>
@@ -216,8 +217,17 @@ function ZoneMap({ zones, picked, onPick }: { zones: readonly Zone[]; picked: nu
   )
 }
 
+/** A recording that rings plays to its end. It may also be shorter than its note, which Soundplan checks unless told. */
+function setRing(sound: { ring?: boolean; oneShot?: boolean }, on: boolean) {
+  if (on) Object.assign(sound, { ring: true, oneShot: true })
+  else {
+    delete sound.ring
+    delete sound.oneShot
+  }
+}
+
 type Change = (label: string, recipe: (z: Draft<Zone>) => void, key?: string) => void
-function ZoneEditor({ zone, channel, edit: change, onRemove }: { zone: Zone; channel: SongChannel; edit: Change | undefined; onRemove: (() => void) | undefined }) {
+function ZoneEditor({ zone, channel, rings, edit: change, onRemove }: { zone: Zone; channel: SongChannel; rings: boolean; edit: Change | undefined; onRemove: (() => void) | undefined }) {
   const [buffer, setBuffer] = useState<AudioBuffer | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -228,7 +238,7 @@ function ZoneEditor({ zone, channel, edit: change, onRemove }: { zone: Zone; cha
     )
     return () => void (live = false)
   }, [zone.file])
-  const optional = (key: 'offset' | 'cents' | 'attack' | 'release', label: string, value: number | undefined) =>
+  const optional = (key: 'offset' | 'cents' | 'attack' | 'release' | 'gain' | 'pan' | 'chokeGroup', label: string, value: number | undefined) =>
     change?.(label, (z) => void (value === undefined ? delete z[key] : (z[key] = value)), key)
   const instruments = Object.keys(known())
   return (
@@ -246,13 +256,16 @@ function ZoneEditor({ zone, channel, edit: change, onRemove }: { zone: Zone; cha
       {change ? (
         <div className="device-props">
           <PropNum {...{ label: 'Root key', value: zone.root, min: 0, max: 127, unit: midiName(zone.root) }} onChange={(v) => v !== undefined && change('Change root key', (z) => void (z.root = Math.round(v)), 'root')} />
-          <PropNum {...{ label: 'From velocity', value: Math.round(zone.min * 100), min: 0, max: 100, unit: '%' }} onChange={(v) => change('Change velocity layer', (z) => void (z.min = (v ?? 0) / 100), 'min')} />
+          <PropNum {...{ label: 'Velocity', value: Math.round(zone.min * 100), min: 0, max: 100, unit: '%' }} onChange={(v) => change('Change velocity layer', (z) => void (z.min = (v ?? 0) / 100), 'min')} />
           <PropNum {...{ label: 'Tune', value: zone.cents, min: -1200, max: 1200, unit: 'cents', placeholder: '0' }} onChange={(v) => optional('cents', 'Tune sample', v)} />
+          <PropNum {...{ label: 'Level', value: zone.gain === undefined ? undefined : Math.round(zone.gain * 100), min: 0, max: 400, unit: '%', placeholder: '100' }} onChange={(v) => optional('gain', 'Change sample level', v === undefined || v === 100 ? undefined : v / 100)} />
+          <PropNum {...{ label: 'Pan', value: zone.pan, min: -1, max: 1, step: 0.05, placeholder: '0' }} onChange={(v) => optional('pan', 'Change sample pan', v || undefined)} />
+          <PropNum {...{ label: 'Choke group', value: zone.chokeGroup, min: 1, max: 99, placeholder: 'None' }} onChange={(v) => optional('chokeGroup', 'Change choke group', v === undefined ? undefined : Math.round(v))} />
           <PropNum {...{ label: 'Starts at', value: zone.offset, min: 0, max: buffer?.duration ?? 600, step: 0.001, digits: 4, unit: 's', placeholder: '0' }} onChange={(v) => optional('offset', 'Trim sample', v)} />
           <PropNum {...{ label: 'Attack', value: zone.attack, min: 0, max: 10, step: 0.001, unit: 's', placeholder: 'Same' }} onChange={(v) => optional('attack', 'Change attack', v)} />
           <PropNum {...{ label: 'Release', value: zone.release, min: 0, max: 20, step: 0.01, unit: 's', placeholder: 'Same' }} onChange={(v) => optional('release', 'Change release', v)} />
-          <PropSwitch label="Ring out" checked={!!zone.oneShot} onChange={(on) => change('Change ring out', (z) => void (on ? (z.oneShot = true) : delete z.oneShot))} />
-          <Prop label="Release sound">
+          <PropSwitch label="Ring out" checked={!!(zone.ring ?? rings)} onChange={(on) => change('Change ring out', (z) => (setRing(z, on), on || !rings || (z.ring = false)))} />
+          <Prop label="At key-up">
             <Select
               {...{ size: 'sm', width: 'full', value: zone.releaseSample?.instrument ?? '' }}
               aria-label="Release sound"
@@ -277,7 +290,7 @@ function ZoneEditor({ zone, channel, edit: change, onRemove }: { zone: Zone; cha
               {[0, 1].map((k) => (
                 <Num
                   key={k}
-                  {...{ label: k ? 'Loop end' : 'Loop start', value: zone.loop![k]!, min: k ? zone.loop![0] + 0.005 : 0, max: k ? (buffer?.duration ?? 600) : zone.loop![1] - 0.005, step: 0.001, digits: 4, unit: 's' }}
+                  {...{ label: k ? 'Loop end' : 'Loop start', value: zone.loop![k]!, min: k ? zone.loop![0] + 0.005 : 0, max: k ? (buffer?.duration ?? 600) : zone.loop![1] - 0.005, step: 0.001, digits: 4 }}
                   onChange={(v) => v !== undefined && change('Change loop', (z) => void (z.loop![k] = v), 'loop' + k)}
                 />
               ))}
@@ -312,6 +325,10 @@ function ZoneEditor({ zone, channel, edit: change, onRemove }: { zone: Zone; cha
             zone.cents ? `Tuned ${zone.cents > 0 ? '+' : '−'}${Math.abs(zone.cents)} cents` : 'In tune as recorded',
             zone.offset ? `starts at ${zone.offset.toFixed(3)} s` : '',
             zone.loop ? `loops ${zone.loop[0].toFixed(2)}–${zone.loop[1].toFixed(2)} s` : '',
+            zone.gain !== undefined && zone.gain !== 1 ? `at ${Math.round(zone.gain * 100)} %` : '',
+            zone.pan ? `panned ${showPan(zone.pan)}` : '',
+            (zone.ring ?? rings) ? 'rings out' : '',
+            zone.chokeGroup ? `choke group ${zone.chokeGroup}` : '',
           ]
             .filter(Boolean)
             .join(', ')}

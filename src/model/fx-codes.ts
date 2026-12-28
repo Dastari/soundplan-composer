@@ -26,6 +26,9 @@ export const FX_CODES: readonly FxCode[] = [
   { letter: 'V', key: 'vibratoCents', label: 'Vibrato', min: 0, max: 100, step: 1, unit: 'cents', sampled: true, show: plain, read: (v) => v },
   { letter: 'W', key: 'vibratoDelay', label: 'Vibrato wait', min: 0, max: 4, step: 0.05, unit: 's', sampled: true, show: hundredths, read: (v) => v / 100 },
   { letter: 'L', key: 'legatoMs', label: 'Legato', min: 0, max: 200, step: 5, unit: 'ms', sampled: true, show: plain, read: (v) => v },
+  { letter: 'P', key: 'pan', label: 'Pan', min: -1, max: 1, step: 0.05, unit: '', show: hundredths, read: (v) => v / 100 },
+  { letter: 'M', key: 'damping', label: 'Mute', min: 0, max: 1, step: 0.05, unit: '', sampled: true, show: hundredths, read: (v) => v / 100 },
+  { letter: 'F', key: 'releaseMs', label: 'Release', min: 5, max: 10000, step: 10, unit: 'ms', sampled: true, show: plain, read: (v) => v },
   { letter: 'E', key: 'endVolume', label: 'End level', min: 0, max: 2, step: 0.05, unit: '×', show: hundredths, read: (v) => v / 100 },
 ]
 

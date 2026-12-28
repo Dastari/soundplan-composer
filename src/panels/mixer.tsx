@@ -347,7 +347,7 @@ function Master({ playing }: { playing: boolean }) {
     }
     phase.current?.style.setProperty('--phase', now.correlation.toFixed(2))
   })
-  const { masterGainDb: gain, fx } = song
+  const { masterGainDb: gain, fx, master: chain } = song
   const set = (key: 'reverb' | 'delayBeats' | 'delayFeedback', v: number) => editSong('Change shared effects', (s) => void (s.fx = { ...s.fx, [key]: v }), 'fx-' + key)
   return (
     <section className="strip strip-master" aria-label="Master">
@@ -355,13 +355,23 @@ function Master({ playing }: { playing: boolean }) {
         <span className="strip-name">Master</span>
       </header>
       <div className="strip-inserts">
-        <div className="master-fx">
-          <Knob {...{ label: 'Hall', value: fx?.reverb ?? 0.9, min: 0, max: 1.5, step: 0.01, reset: 0.9, format: showPercent, colour: 'var(--display-ink)' }} onChange={(v) => set('reverb', v)} />
-          <Knob {...{ label: 'Echo time', value: fx?.delayBeats ?? 0.75, min: 0.125, max: 4, step: 0.125, reset: 0.75, format: (v) => `${v} beats`, colour: 'var(--display-ink)' }} onChange={(v) => set('delayBeats', v)} />
-          <Knob {...{ label: 'Feedback', value: fx?.delayFeedback ?? 0.32, min: 0, max: 0.7, step: 0.01, reset: 0.32, format: showPercent, colour: 'var(--display-ink)' }} onChange={(v) => set('delayFeedback', v)} />
-        </div>
-      </div>
-      <div className="strip-sends">
+        <Chain
+          {...{ owner: 'the master', inserts: chain?.inserts, drawn: Object.keys(chain?.automation ?? {}) }}
+          edit={(label, recipe, key) =>
+            editSong(
+              label,
+              (s) => {
+                recipe((s.master ??= {}) as StripDraft)
+                if (!s.master.inserts && !s.master.automation) delete s.master
+              },
+              key && 'master-' + key,
+            )
+          }
+          onAutomate={(id) => {
+            openLane('song', 'master.' + id)
+            showPanel('automation')
+          }}
+        />
         <Popover.Root>
           <Popover.Trigger className="chain-slot">
             <span>Output</span>
@@ -384,9 +394,11 @@ function Master({ playing }: { playing: boolean }) {
             <Popover.Description>The game chooses both when it creates its mixer. They are not saved in the score.</Popover.Description>
           </Popover.Popup>
         </Popover.Root>
-        <span className="phase" ref={phase} role="img" aria-label="Phase correlation">
-          <span />
-        </span>
+      </div>
+      <div className="strip-sends">
+        <Knob {...{ label: 'Hall', value: fx?.reverb ?? 0.9, min: 0, max: 1.5, step: 0.01, reset: 0.9, format: showPercent, colour: 'var(--display-ink)' }} onChange={(v) => set('reverb', v)} />
+        <Knob {...{ label: 'Echo time', value: fx?.delayBeats ?? 0.75, min: 0.125, max: 4, step: 0.125, reset: 0.75, format: (v) => `${v} beats`, colour: 'var(--display-ink)' }} onChange={(v) => set('delayBeats', v)} />
+        <Knob {...{ label: 'Feedback', value: fx?.delayFeedback ?? 0.32, min: 0, max: 0.7, step: 0.01, reset: 0.32, format: showPercent, colour: 'var(--display-ink)' }} onChange={(v) => set('delayFeedback', v)} />
       </div>
       <div className="strip-readout">
         <span className="readout">
@@ -412,6 +424,9 @@ function Master({ playing }: { playing: boolean }) {
         <LevelBar {...{ live: playing, label: 'Right' }} read={() => engine.master?.read().right ?? 0} />
       </div>
       <div className="strip-foot">
+        <span className="phase" ref={phase} role="img" aria-label="Phase correlation">
+          <span />
+        </span>
         <Num {...{ label: 'Master level', value: gain, min: -60, max: 12, step: 0.1, unit: 'dB', digits: 1 }} onChange={(v) => v !== undefined && editSong('Change master level', (s) => void (s.masterGainDb = v), 'master')} />
       </div>
     </section>

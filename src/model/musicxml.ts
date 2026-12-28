@@ -1,6 +1,6 @@
 // The written score as MusicXML 4.0, for notation programs, and guitar parts as plain text tabs.
 import { openNames } from './frets'
-import { barsOf, barTicks, dynamicsOf, Q, type Head, type NoteEvent, type PartScore, type StaffKind, type VoiceBar } from './notation'
+import { barsOf, barTicks, dynamicsOf, Q, signatureAt, type Head, type NoteEvent, type PartScore, type Signatures, type StaffKind, type VoiceBar } from './notation'
 import { soundName, type Doc } from './song'
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -56,7 +56,7 @@ function voiceXml(voice: VoiceBar, options: { voice: number; staff: number; part
     .join('')
 }
 
-export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'>, parts: readonly PartScore[], signature: number): string {
+export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'>, parts: readonly PartScore[], signature: Signatures): string {
   const bars = barsOf(doc.song)
   const name = (p: PartScore) => soundName(doc.song.channels[p.channel]!.sample ?? doc.song.channels[p.channel]!.patch)
   const list = parts.map((p, i) => {
@@ -70,10 +70,13 @@ export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'>, parts: readonly 
     const marks = dynamicsOf(doc.song, part.channel)
     const measures = bars.map((bar, b) => {
       const out: string[] = [`<measure number="${b + 1}">`]
-      if (b === 0 || bar.newMetre) {
+      const key = signatureAt(signature, b)
+      const newKey = b === 0 || key !== signatureAt(signature, b - 1)
+      if (newKey || bar.newMetre) {
         out.push('<attributes>')
-        if (b === 0) out.push(`<divisions>${Q}</divisions><key><fifths>${signature}</fifths></key>`)
-        out.push(`<time><beats>${bar.metre.beats}</beats><beat-type>${bar.metre.unit}</beat-type></time>`)
+        if (b === 0) out.push(`<divisions>${Q}</divisions>`)
+        if (newKey) out.push(`<key><fifths>${key}</fifths></key>`)
+        if (bar.newMetre) out.push(`<time><beats>${bar.metre.beats}</beats><beat-type>${bar.metre.unit}</beat-type></time>`)
         if (b === 0) {
           if (staves.length > 1) out.push(`<staves>${staves.length}</staves>`)
           staves.forEach((stave, s) => {

@@ -7,7 +7,7 @@ import { Select } from 'glass-ux/select'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
 import { engine, useTransport } from '~/audio/engine'
 import { TUNINGS } from '~/model/frets'
-import { alterIn, barsOf, guessSignature, spell, type Finest, type StaffChoice, type StaffKind, type TabMode } from '~/model/notation'
+import { alterIn, barsOf, guessSignature, signatureAt, spell, type Finest, type Signatures, type StaffChoice, type StaffKind, type TabMode } from '~/model/notation'
 import { channelLabel, clamp, mapNotes, midiName, placedNotes, positionLabel, timingOf, type Placed, hueOf } from '~/model/song'
 import { ACTIONS } from '~/studio/actions'
 import { addChannel, deleteNotes, transpose } from '~/studio/commands'
@@ -144,6 +144,7 @@ export function Score() {
     void engine.tap(song.channels[part.channel]!, note.midi, note.velocity, 0.45, note.fx)
     if (part.kind === 'drums' || node.closest('.vf-tabnote')) return
     // Drag up or down to another line, along the key.
+    const key = signatureAt(signature, bars.findLastIndex((b) => b.start <= note.start + 1e-6))
     const g = gesture('Move notes')
     let moved = 0
     drag(
@@ -152,14 +153,14 @@ export function Score() {
         const by = Math.round((e.clientY - m.clientY) / (5 * view.scale))
         if (by === moved) return
         moved = by
-        const shift = stepsAlongKey(note.midi, by, signature) - note.midi
+        const shift = stepsAlongKey(note.midi, by, key) - note.midi
         g.update((d) => void mapNotes(d.song, new Set(next), (n) => ({ ...n, midi: clamp(n.midi + shift, 0, 127) })))
         setHint(midiName(note.midi + shift))
         void engine.tap(song.channels[part.channel]!, note.midi + shift, note.velocity)
       },
       () => {
         if (moved) {
-          const shift = stepsAlongKey(note.midi, moved, signature) - note.midi
+          const shift = stepsAlongKey(note.midi, moved, key) - note.midi
           let keys: string[] = []
           g.update((d) => void (keys = mapNotes(d.song, new Set(next), (n) => ({ ...n, midi: clamp(n.midi + shift, 0, 127) }))))
           setStudio({ notes: keys })
@@ -251,7 +252,7 @@ export function Score() {
         )}
         <Select
           {...{ size: 'sm', width: 'short', value: doc.notation?.signature === undefined ? 'auto' : String(doc.notation.signature) }}
-          aria-label="Key signature"
+          aria-label={song.keys?.some(([bar]) => bar > 0) ? 'Key signature at the start' : 'Key signature'}
           options={[{ value: 'auto', label: `Auto, ${KEYS[guessSignature(song) + 7]}` }, ...KEYS.map((label, i) => ({ value: String(i - 7), label }))]}
           onValueChange={(v) =>
             v &&
@@ -359,7 +360,7 @@ function ScoreLine({ line, index, top, parts, signature, drawn, scroller, picked
   index: number
   top: number
   parts: readonly ScorePart[]
-  signature: number
+  signature: Signatures
   drawn: Map<number, Drawn>
   scroller: RefObject<HTMLDivElement | null>
   picked: readonly string[]

@@ -67,6 +67,9 @@
     grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
     gap: 0 1.5rem;
   }
+  .settings-columns .key-change {
+    flex-grow: 2.4;
+  }
   .settings-columns .prop-group {
     padding-inline: 0;
     border: 0;

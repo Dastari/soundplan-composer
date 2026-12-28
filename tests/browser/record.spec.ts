@@ -126,6 +126,16 @@ test('changes one pad in a copy of the kit', async ({ studio: page }) => {
   await tune.fill('-300')
   await tune.press('Enter')
   await expect(tune).toHaveValue('-300')
+  for (const [name, value] of [['Pad level', '60'], ['Pad pan', '-0.5'], ['Pad choke group', '3']] as const) {
+    const field = page.getByRole('textbox', { name })
+    await field.fill(value)
+    await field.press('Enter')
+    await expect(field).toHaveValue(value)
+  }
+  // A pad that rings to its end has no fade to set.
+  await expect(page.getByRole('textbox', { name: 'Pad fade' })).toBeEnabled()
+  await page.getByRole('switch', { name: 'Ring out' }).click()
+  await expect(page.getByRole('textbox', { name: 'Pad fade' })).toBeDisabled()
   await page.getByRole('button', { name: 'Kick, C2' }).click()
   await expect(tune).toHaveValue('0')
   await page.getByRole('combobox', { name: 'Pad sound' }).click()

@@ -2,9 +2,10 @@
 import { Button } from 'glass-ux/button'
 import { Menu } from 'glass-ux/menu'
 import { Popover } from 'glass-ux/popover'
+import { Segmented } from 'glass-ux/segmented'
 import type { Insert } from 'soundplan'
-import { describeInsert, curveOf, INSERTS, INSERT_TYPES, responseOf, showParam, valueIn } from '~/model/inserts'
-import { addInsert, moveInsert, removeInsert, setInsert, type StripDraft } from '~/model/strip'
+import { chosenIn, curveOf, describeInsert, INSERTS, INSERT_TYPES, nameOf, paramsOf, responseOf, showParam, valueIn } from '~/model/inserts'
+import { addInsert, chooseInsert, moveInsert, removeInsert, setInsert, type StripDraft } from '~/model/strip'
 import { IconArrowDown, IconArrowUp, IconAutomation, IconPlus, IconTrash } from '~/studio/icons'
 import { Canvas, type Draw } from './canvas'
 import { Knob } from './dial'
@@ -26,7 +27,7 @@ const FREQUENCIES = Float32Array.from({ length: 160 }, (_, i) => 20 * 1000 ** (i
 function Response({ inserts, index }: { inserts: readonly Insert[]; index: number }) {
   const insert = inserts[index]!
   const tone = ['eq', 'filter', 'cabinet'].includes(insert.type)
-  const shaped = ['compressor', 'saturation', 'amp'].includes(insert.type)
+  const shaped = ['compressor', 'saturation', 'amp', 'highGain'].includes(insert.type)
   if (!tone && !shaped) return null
   const draw: Draw = (g, { width, height }, t) => {
     g.fillStyle = t.well
@@ -78,6 +79,10 @@ function Response({ inserts, index }: { inserts: readonly Insert[]; index: numbe
         const over = db - threshold
         const level = over <= 0 ? db : over >= knee || knee === 0 ? threshold + over / ratio : db + ((1 / ratio - 1) * over ** 2) / (2 * Math.max(1, knee))
         out = (Math.min(level, db) + 60) / 60
+      } else if (insert.type === 'highGain') {
+        // Two stages that saturate one after the other, the first one softly.
+        const first = Math.tanh(p * 10 ** ((insert.input ?? 0) / 20) * 3)
+        out = Math.tanh(first * 10 ** (insert.drive / 20)) * 0.92 * Math.min(1, 10 ** ((insert.output ?? 0) / 20))
       } else {
         const { drive } = insert as Extract<Insert, { type: 'saturation' | 'amp' }>
         out = Math.tanh(p * drive * 2) / Math.sqrt(Math.max(1, drive))
@@ -96,14 +101,22 @@ function Response({ inserts, index }: { inserts: readonly Insert[]; index: numbe
 export function InsertEditor({ inserts, index, edit, onAutomate, drawn }: ChainProps & { index: number }) {
   const insert = inserts?.[index]
   if (!insert) return null
-  const spec = INSERTS[insert.type]
+  const { choice } = INSERTS[insert.type]
+  const name = nameOf(insert)
+  const params = paramsOf(insert)
   return (
     <div className="chain-editor">
       <Response inserts={inserts!} index={index} />
+      {choice && (
+        <Segmented
+          {...{ size: 'sm', block: true, value: chosenIn(insert)!.value }}
+          aria-label={choice.label}
+          options={choice.options.map(({ value, short }) => ({ value, label: short }))}
+          onValueChange={(v) => edit(`Change ${name.toLowerCase()}`, (s) => chooseInsert(s, index, choice, v))}
+        />
+      )}
       <div className="chain-knobs">
-        {spec.params
-          .filter((p) => !(insert.type === 'filter' && p.key === 'rate' && !insert.depth))
-          .map((p) => {
+        {params.map((p) => {
             const lane = `${index}.${p.key}`
             const set = p.automated && drawn?.includes(lane)
             return (
@@ -113,7 +126,7 @@ export function InsertEditor({ inserts, index, edit, onAutomate, drawn }: ChainP
                 {...{ curve: curveOf(p), format: (v: number) => showParam(v, p.unit) }}
                 {...(p.min < 0 && p.max > 0 ? { origin: 0 } : {})}
                 {...(set ? { disabledReason: `${p.label} follows its automation` } : {})}
-                onChange={(v) => edit(`Change ${spec.label.toLowerCase()}`, (s) => setInsert(s, index, p.key, v), `${index}-${p.key}`)}
+                onChange={(v) => edit(`Change ${name.toLowerCase()}`, (s) => setInsert(s, index, p.key, v), `${index}-${p.key}`)}
               />
             )
           })}
@@ -125,7 +138,7 @@ export function InsertEditor({ inserts, index, edit, onAutomate, drawn }: ChainP
           <Menu.Root>
             <Menu.Trigger render={<Button {...{ size: 'sm', variant: 'ghost', icon: <IconAutomation />, tooltip: 'Automate' }} aria-label="Automate" />} />
             <Menu.Popup>
-              {spec.params
+              {params
                 .filter((p) => p.automated)
                 .map((p) => (
                   <Menu.Item key={p.key} onClick={() => onAutomate(`${index}.${p.key}`)}>

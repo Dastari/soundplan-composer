@@ -57,7 +57,7 @@ function strike(source: string, midi: number, velocity: number, late: number): N
   const kit = !!kitOf(doc, sound.sample)
   const id = kit ? `hit-${++count}` : 'live-' + source
   if (kit && chokes(midi)) {
-    for (const hat of hats) engine.release(hat)
+    for (const hat of hats) engine.cut(hat)
     hats = [id]
   }
   void engine.press(id, sound, midi, velocity, sound.sample ? { take: ++count } : undefined, kit)
@@ -118,6 +118,32 @@ export function allUp() {
   setSustain(false)
 }
 
+// ---- The pitch wheel -----------------------------------------------------------------------------
+
+let turns: { at: number; cents: number }[] = []
+/** Bend the keys that are down, and those that follow. */
+export function turnWheel(cents: number, stamp = performance.now()) {
+  engine.setWheel(cents)
+  turns.push({ at: stamp, cents: Math.round(cents) })
+  if (turns.length > 20_000) turns = turns.slice(-10_000)
+}
+/** What the wheel did under a note, as few straight lines. Nothing if it stood still in the middle. */
+function bendOf(note: Heard): readonly (readonly [number, number])[] {
+  let cents = turns.findLast((t) => t.at <= note.at)?.cents ?? 0
+  const during = turns.filter((t) => t.at > note.at && t.at <= note.at + note.seconds * 1000)
+  if (!cents && !during.length) return []
+  const points: [number, number][] = [[0, cents]]
+  for (const [i, turn] of during.entries()) {
+    const after = (turn.at - note.at) / 1000
+    const since = after - points.at(-1)![0]
+    // The wheel rested until now, so the line stays level until just before.
+    if (since > 0.06) points.push([after - 0.02, cents])
+    cents = turn.cents
+    if (since >= 0.025 || i === during.length - 1) points.push([after, cents])
+  }
+  return points
+}
+
 /** Repeat a held pad in time with the song, or at its tempo while it stands still. */
 function roll(source: string, midi: number, velocity: number) {
   const next = () => {
@@ -165,7 +191,7 @@ const gridSteps = () => {
   const { recordGrid, doc } = studio()
   return recordGrid ? doc.song.stepsPerBeat / recordGrid : 0
 }
-const played = (note: Heard, from: number): Played => ({ midi: note.midi, velocity: note.velocity, from, seconds: note.seconds })
+const played = (note: Heard, from: number): Played => ({ midi: note.midi, velocity: note.velocity, from, seconds: note.seconds, bend: bendOf(note) })
 
 /** Start taking notes down, from the playhead, or stop and let the song run on. */
 export function toggleRecord() {

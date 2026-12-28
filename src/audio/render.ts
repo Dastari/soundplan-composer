@@ -30,6 +30,14 @@ export interface RenderOptions {
   signal?: AbortSignal
 }
 
+/** Seconds that a last cymbal sounds past the end of the song. Zero for a stretch that ends before it. */
+export async function ringing({ song: source, conditions, map, source: rendering, to, muted }: RenderOptions): Promise<number> {
+  const song = compileSong(source, { conditions })
+  if (rendering === 'recording' || (to ?? Infinity) < song.lengthSeconds - 1e-3) return 0
+  const notes = song.notes.filter((n) => !muted?.channels.includes(n.channel))
+  return new SampleBank(map, urlOf).tail(new OfflineAudioContext(2, 1, RATE), { ...song, notes })
+}
+
 export async function render(options: RenderOptions): Promise<AudioBuffer> {
   const { song: source, conditions, source: rendering, tail, only, muted, signal, progress } = options
   const song = compileSong(source, { conditions })
@@ -114,7 +122,7 @@ export async function render(options: RenderOptions): Promise<AudioBuffer> {
       }
     })
     if (options.intensity === null)
-      for (const [step, level] of source.intensity ?? []) {
+      for (const [step, level] of song.intensity) {
         const at = song.secondsAt(step) - from
         if (at > 0) jobs.push({ every: -at, run: () => player.setIntensity(level / 3) })
       }

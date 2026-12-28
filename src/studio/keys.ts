@@ -5,7 +5,7 @@ import { BANKS, kitOf, PAD_CODES } from '~/model/kit'
 import { clamp, round } from '~/model/song'
 import { levelCurve } from '~/ui/dial'
 import { editChannel } from './commands'
-import { allUp, live, noteDown, noteUp, setSustain, useLive } from './live'
+import { allUp, live, noteDown, noteUp, setSustain, turnWheel, useLive } from './live'
 import { setStudio, studio } from './store'
 import { isVisible } from './ui-state'
 
@@ -110,6 +110,8 @@ const CONTROLS: Record<number, (value: number) => void> = {
   7: (value) => editChannel('Change level', (c) => void (c.vol = round(levelCurve.from(value))), 'vol'),
   10: (value) => editChannel('Change pan', (c) => void (c.pan = round(clamp(value * 2.016 - 1.008, -1, 1), 2)), 'pan'),
 }
+/** Cents at either end of the pitch wheel: a whole tone, as keyboards expect. */
+const WHEEL = 200
 /** MIDI keyboards and pads play and record the selected channel. Needs a browser with Web MIDI in a secure context. */
 export function useMidiInput() {
   useEffect(() => {
@@ -123,6 +125,7 @@ export function useMidiInput() {
       if (status === 0xfc) engine.stop()
       if (command === 9 && two > 0) noteDown('midi-' + one, one, two / 127, event.timeStamp)
       else if (command === 8 || command === 9) noteUp('midi-' + one)
+      else if (command === 14) turnWheel((((two << 7) | one) / 8192 - 1) * WHEEL, event.timeStamp)
       else if (command === 11 && one === 64) setSustain(two >= 64)
       else if (command === 11 && one in CONTROLS) CONTROLS[one]!(two / 127)
       else if (command === 11 && (one === 120 || one === 123)) allUp()
