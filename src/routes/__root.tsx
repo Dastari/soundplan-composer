@@ -7,6 +7,7 @@ import { PaletteProvider } from 'glass-ux/command-palette'
 import { KeymapProvider, type Keymap } from 'glass-ux/keymap'
 import { Toaster } from 'glass-ux/toast'
 import { TooltipProvider } from 'glass-ux/tooltip'
+import { lookBootScript } from '~/studio/look'
 import styles from '~/styles.css?url'
 
 // Shortcuts a person changed. Everything else keeps its default.
@@ -46,7 +47,7 @@ function Root() {
   return (
     <html lang="en-AU" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: appearanceBootScript() }} />
+        <script dangerouslySetInnerHTML={{ __html: appearanceBootScript() + ';' + lookBootScript }} />
         <HeadContent />
       </head>
       <body>

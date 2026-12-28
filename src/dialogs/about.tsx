@@ -1,6 +1,7 @@
 import { Button } from 'glass-ux/button'
 import { Dialog } from 'glass-ux/dialog'
 import { useEffect, useState } from 'react'
+import digitsLicence from '~/assets/dseg/LICENSE.txt?url'
 
 interface Entry {
   file: string
@@ -64,6 +65,15 @@ export function AboutDialog() {
               <td>Bravura and Academico, the music fonts</td>
               <td />
               <td>SIL OFL 1.1</td>
+            </tr>
+            <tr>
+              <td>DSEG7 Classic by keshikan, the display digits</td>
+              <td />
+              <td>
+                <a href={digitsLicence} target="_blank" rel="noreferrer">
+                  SIL OFL 1.1
+                </a>
+              </td>
             </tr>
             <tr>
               <td>LAME, the MP3 encoder</td>

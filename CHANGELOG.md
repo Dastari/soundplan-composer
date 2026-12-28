@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A hardware look beside the flat one, under **View**: brushed metal, knobs, fader caps, lit keys, LED meters and seven-segment displays. It covers every panel and dialog, in black and in silver.
+- Fixed: the arrangement, tracker, piano roll and automation kept an old picture after they scrolled by themselves, so the arrangement could show notes at the playhead that the song was not playing.
+- Fixed: the drum step grid stayed on the bar it had played to after **Go to the start**.
+
 ## 0.1.0
 
 The first version, on Soundplan 0.17.0.

@@ -1,4 +1,7 @@
 @layer components {
+  .look-setting {
+    margin-bottom: 1.25rem;
+  }
   .export-fields {
     display: grid;
     min-width: 0;

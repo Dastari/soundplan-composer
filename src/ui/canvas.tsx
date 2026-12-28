@@ -83,6 +83,19 @@ export function Canvas({
   )
 }
 
+/** Light from above on a solid thing of the hardware look: a clip, a note, a key. The flat look has none. */
+export function gloss(g: CanvasRenderingContext2D, theme: Theme, top: number, height: number, fill: () => void, strength = 1) {
+  if (!theme.relief) return
+  const light = g.createLinearGradient(0, top, 0, top + height)
+  light.addColorStop(0, `rgb(255 255 255 / ${0.42 * strength})`)
+  light.addColorStop(0.14, `rgb(255 255 255 / ${0.16 * strength})`)
+  light.addColorStop(0.5, 'rgb(255 255 255 / 0)')
+  light.addColorStop(0.5, 'rgb(0 0 0 / 0)')
+  light.addColorStop(1, `rgb(0 0 0 / ${0.36 * strength})`)
+  g.fillStyle = light
+  fill()
+}
+
 /** Follow a drag until the pointer lifts, also outside the element. */
 export function drag(event: { pointerId: number; currentTarget: Element }, move: (e: PointerEvent) => void, end?: (e: PointerEvent) => void) {
   const target = event.currentTarget as HTMLElement

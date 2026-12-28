@@ -6,6 +6,42 @@ import { Canvas } from './canvas'
 export const whitesOf = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((m) => !isBlackKey(m))
 const BLACK_HEIGHT = 0.62
 
+/** The hardware look: ivory with a rounded edge and a front lip, which goes away when the key is down. */
+function shadeWhite(g: CanvasRenderingContext2D, x: number, wide: number, height: number, down: boolean) {
+  const lip = down ? 2 : Math.min(9, height * 0.05)
+  const long = g.createLinearGradient(0, 0, 0, height)
+  long.addColorStop(0, `rgb(0 0 0 / ${down ? 0.42 : 0.3})`)
+  long.addColorStop(down ? 0.2 : 0.07, `rgb(0 0 0 / ${down ? 0.1 : 0})`)
+  long.addColorStop(1, `rgb(0 0 0 / ${down ? 0.06 : 0.03})`)
+  g.fillStyle = long
+  g.fillRect(x, 0, wide, height)
+  g.fillStyle = `rgb(255 255 255 / ${down ? 0.15 : 0.85})`
+  g.fillRect(x, 0, 1, height - lip)
+  g.fillStyle = `rgb(0 0 0 / ${down ? 0.4 : 0.2})`
+  g.fillRect(x + wide - 1.5, 0, 1.5, height)
+  g.fillStyle = `rgb(0 0 0 / ${down ? 0.3 : 0.2})`
+  g.fillRect(x, height - lip, wide, lip)
+  g.fillStyle = 'rgb(255 255 255 / 0.7)'
+  if (!down) g.fillRect(x, height - lip - 1, wide, 1)
+}
+/** Ebony: a flat top with light along it, sloping down to the front. */
+function shadeBlack(g: CanvasRenderingContext2D, x: number, wide: number, tall: number, down: boolean) {
+  const [side, front] = [Math.max(1.5, wide * 0.13), tall * (down ? 0.035 : 0.085)]
+  const top = g.createLinearGradient(0, 0, 0, tall - front)
+  const shine = down ? 0.42 : 0.2
+  top.addColorStop(0, `rgb(255 255 255 / ${shine * 0.2})`)
+  top.addColorStop(0.72, `rgb(255 255 255 / ${shine * 0.55})`)
+  top.addColorStop(1, `rgb(255 255 255 / ${shine})`)
+  g.fillStyle = top
+  g.beginPath()
+  g.roundRect(x + side, 0, wide - side * 2, tall - front, [0, 0, 2, 2])
+  g.fill()
+  g.fillStyle = 'rgb(255 255 255 / 0.28)'
+  g.fillRect(x + side, 0, 1, tall - front - 1)
+  g.fillStyle = 'rgb(0 0 0 / 0.4)'
+  g.fillRect(x + wide - side, 0, side, tall)
+}
+
 /**
  * A piano to play with the pointer, or with several fingers. Lower on a key is louder.
  * Every key that is wide enough carries its note, and the computer key that plays it from `caps`.
@@ -111,6 +147,12 @@ export function Keyboard({ from, to, held, marks, caps, colour, sounding, onPres
             g.beginPath()
             g.roundRect(i * wide + 0.5, 0, wide - 1, height - 1, [0, 0, 3, 3])
             g.fill()
+            if (t.relief) {
+              g.save()
+              g.clip()
+              shadeWhite(g, i * wide + 0.5, wide - 1, height - 1, face(midi, '') !== '')
+              g.restore()
+            }
             const x = i * wide + wide / 2
             if (marks?.has(midi)) {
               g.fillStyle = face(midi, t.keyWhite) === lit ? t.keyBlack : lit
@@ -129,8 +171,20 @@ export function Keyboard({ from, to, held, marks, caps, colour, sounding, onPres
             const tall = height * BLACK_HEIGHT
             g.fillStyle = face(black, t.keyBlack)
             g.beginPath()
+            const isDown = face(black, '') !== ''
+            if (t.relief) {
+              g.save()
+              g.shadowColor = 'rgb(0 0 0 / 0.6)'
+              g.shadowBlur = isDown ? 3 : 8
+              g.shadowOffsetX = isDown ? 1 : 3
+              g.shadowOffsetY = isDown ? 1 : 4
+            }
             g.roundRect((i + 0.7) * wide, 0, wide * 0.6, tall, [0, 0, 2, 2])
             g.fill()
+            if (t.relief) {
+              g.restore()
+              shadeBlack(g, (i + 0.7) * wide, wide * 0.6, tall, isDown)
+            }
             const x = (i + 1) * wide
             if (marks?.has(black)) {
               g.fillStyle = face(black, t.keyBlack) === lit ? t.keyBlack : lit

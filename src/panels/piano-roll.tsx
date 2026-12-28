@@ -19,7 +19,7 @@ import { midiOfKey, playKey } from '~/studio/keys'
 import { NoteMenu } from '~/studio/note-menu'
 import { editSong, gesture, isAudible, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { PanelBar } from '~/ui/bits'
-import { drag, useFrame, type Draw } from '~/ui/canvas'
+import { drag, gloss, useFrame, type Draw } from '~/ui/canvas'
 import { partColour, partSoft, useTheme } from '~/ui/theme'
 import { ScrollCanvas } from './tracker'
 
@@ -166,6 +166,7 @@ export function PianoRoll() {
       g.beginPath()
       g.roundRect(left, row + 1, w, rowHeight - 2, Math.min(3, w / 2))
       g.fill()
+      gloss(g, t, row + 1, rowHeight - 2, () => g.fill())
       g.globalAlpha = 1
       if (on) {
         g.strokeStyle = t.text

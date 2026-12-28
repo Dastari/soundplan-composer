@@ -16,7 +16,7 @@ import { Canvas, useFrame, type Draw } from '~/ui/canvas'
 import { Chain } from '~/ui/chain'
 import { Fader, Knob, levelCurve, showLevel, showPan, showPercent } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
-import { partVar } from '~/ui/theme'
+import { partVar, type Theme } from '~/ui/theme'
 import { AddPart } from './arrange'
 import { MonitorButtons } from './tracker'
 
@@ -408,6 +408,24 @@ function Master({ playing }: { playing: boolean }) {
   )
 }
 
+/** The analyser of the hardware look: columns of LEDs, with the recent peak as one lit row over each. */
+function drawLeds(g: CanvasRenderingContext2D, line: readonly number[], held: readonly number[], y: (db: number) => number, floor: number, t: Theme) {
+  const [column, row] = [Math.round(t.rem * 0.5), Math.max(3, Math.round(t.rem * 0.25))]
+  const rows = Math.floor(floor / row)
+  for (let from = 0; from < line.length; from += column / 2) {
+    const [a, b] = [Math.floor(from), Math.floor(from + column / 2)]
+    const lit = Math.round((floor - Math.max(0, Math.min(floor, y(Math.max(...line.slice(a, b)))))) / row)
+    const peak = Math.round((floor - Math.max(0, Math.min(floor, y(Math.max(...held.slice(a, b)))))) / row)
+    for (let k = 0; k < rows; k++) {
+      const on = k < lit || (k === peak - 1 && peak > 0)
+      g.fillStyle = t.led
+      g.globalAlpha = on ? (k === peak - 1 ? 1 : 0.55 + 0.35 * (k / rows)) : 0.055
+      g.fillRect(a * 2 + 1, floor - (k + 1) * row + 1, column - 2, row - 1)
+    }
+  }
+  g.globalAlpha = 1
+}
+
 /** Analyser over the mix, on a pitch-like axis. The outline holds the recent peak. */
 function Spectrum({ playing }: { playing: boolean }) {
   const data = useRef(new Float32Array(2048) as Float32Array<ArrayBuffer>)
@@ -449,6 +467,7 @@ function Spectrum({ playing }: { playing: boolean }) {
       line.push(top + 3 * Math.log2(a / 1000) - 3)
     }
     held.current = line.map((v, i) => Math.max(v, (held.current[i] ?? -120) - 0.35))
+    if (t.relief) return drawLeds(g, line, held.current, y, floor, t)
     const path = (values: number[]) => {
       g.beginPath()
       values.forEach((v, i) => g.lineTo(i * 2, Math.max(0, Math.min(floor, y(v)))))

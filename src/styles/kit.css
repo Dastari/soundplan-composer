@@ -152,6 +152,7 @@
     text-align: center;
   }
   .knob-dial {
+    position: relative;
     display: block;
     width: 2.125rem;
     aspect-ratio: 1;
@@ -175,10 +176,9 @@
   .knob-value {
     stroke: var(--dial, var(--accent));
   }
+  /* A solid knob, drawn only by the hardware look. */
   .knob-cap {
-    fill: var(--surface-flat-3);
-    stroke: var(--line);
-    stroke-width: 1;
+    display: none;
   }
   .knob-hand {
     stroke: var(--fg);

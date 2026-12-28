@@ -1,0 +1,1080 @@
+/*
+ * The hardware look: brushed metal, turned knobs, fader caps, lit keys, LED ladders and glass displays.
+ *
+ * It only draws. Every rule sits under [data-look='hardware'], which studio/look.ts sets on the page, so the flat
+ * look never changes. Metal, keys and lights are tokens for both modes: black anodised in dark, silver in light.
+ * Lights that mean "on" take the accent of the palette.
+ */
+@font-face {
+  font-family: 'DSEG7 Classic';
+  src: url('../assets/dseg/DSEG7Classic-Bold.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+@media screen and (forced-colors: none) {
+  @layer base {
+    :root[data-look='hardware'] {
+      --brushed: url('../assets/brushed.png');
+      --grain: url('../assets/grain.png');
+      --screw: url('../assets/screw.svg');
+
+      /* Metal: the chassis, a module bolted to it, a hole cut into one. Silver here, black below. */
+      --chassis: oklch(0.815 0.004 260);
+      --plate: oklch(0.885 0.004 260);
+      --plate-2: oklch(0.85 0.004 260);
+      --hole: oklch(0.945 0.003 260);
+      --sheen-1: oklch(1 0 0 / 0.32);
+      --sheen-2: oklch(0 0 0 / 0.07);
+      --lit-edge: oklch(1 0 0 / 0.75);
+      --cut-edge: oklch(0 0 0 / 0.38);
+      --drop: oklch(0 0 0 / 0.34);
+      /* Silver is darker than the paper of the flat look, so its lettering is too. */
+      --fg-muted: oklch(0.345 0.006 260);
+      --fg-subtle: oklch(0.405 0.006 260);
+      --accent-ink: oklch(from var(--accent-text) min(l, 0.47) c h);
+
+      /* Keys: a dome of rubber or plastic. */
+      --key-top: oklch(0.95 0.003 260);
+      --key-foot: oklch(0.82 0.004 260);
+      --key-rim: oklch(0 0 0 / 0.42);
+      --key-shine: oklch(1 0 0 / 0.9);
+      --key-text: oklch(0.3 0.006 260);
+
+      /* Knobs and fader caps are black in both. */
+      --cap-1: oklch(0.42 0.004 260);
+      --cap-2: oklch(0.25 0.004 260);
+      --cap-3: oklch(0.13 0.004 260);
+
+      --ring: oklch(0.6 0.17 248);
+      --led-green: oklch(0.83 0.24 142);
+      --led-yellow: oklch(0.89 0.19 101);
+      --led-orange: oklch(0.77 0.18 58);
+      --led-red: oklch(0.65 0.25 27);
+      --led-off: 0.17;
+      --ladder: oklch(0.13 0.004 260);
+
+      --surface-flat-1: var(--plate-2);
+      --surface-flat-2: var(--plate);
+      --surface-flat-3: oklch(0.9 0.003 260);
+      --canvas-flat: var(--chassis);
+      --inset-flat: oklch(0.8 0.004 260);
+      --well: oklch(0.945 0.004 220);
+      --display: oklch(0.8 0.034 132);
+      --display-ink: oklch(0.26 0.03 145);
+      --display-glow: transparent;
+      --key-bed: oklch(0.2 0.004 260);
+    }
+    :root[data-look='hardware'][data-mode='dark'] {
+      --chassis: oklch(0.185 0.003 260);
+      --plate: oklch(0.255 0.004 260);
+      --plate-2: oklch(0.225 0.004 260);
+      --hole: oklch(0.115 0.003 260);
+      --sheen-1: oklch(1 0 0 / 0.075);
+      --sheen-2: oklch(0 0 0 / 0.22);
+      --lit-edge: oklch(1 0 0 / 0.17);
+      --cut-edge: oklch(0 0 0 / 0.8);
+      --drop: oklch(0 0 0 / 0.7);
+      --fg-muted: oklch(0.79 0.004 260);
+      --fg-subtle: oklch(0.69 0.004 260);
+      --accent-ink: var(--accent-text);
+
+      --key-top: oklch(0.395 0.004 260);
+      --key-foot: oklch(0.275 0.004 260);
+      --key-rim: oklch(0 0 0 / 0.85);
+      --key-shine: oklch(1 0 0 / 0.24);
+      --key-text: oklch(0.88 0.004 260);
+
+      --cap-1: oklch(0.46 0.004 260);
+      --cap-2: oklch(0.255 0.004 260);
+      --cap-3: oklch(0.12 0.004 260);
+
+      --ring: oklch(0.72 0.15 244);
+      --ladder: oklch(0.09 0.003 260);
+
+      --surface-flat-1: var(--plate-2);
+      --surface-flat-2: var(--plate);
+      --surface-flat-3: oklch(0.29 0.004 260);
+      --canvas-flat: var(--chassis);
+      --inset-flat: oklch(0.15 0.003 260);
+      --well: oklch(0.115 0.006 240);
+      --well-line: oklch(1 0 0 / 0.06);
+      --display: oklch(0.095 0.012 225);
+      --display-ink: oklch(0.87 0.135 203);
+      --display-glow: oklch(0.8 0.15 210 / 0.55);
+      --key-white: oklch(0.93 0.008 92);
+      --key-black: oklch(0.19 0.004 260);
+      --key-ink: oklch(0.4 0.008 260);
+    }
+
+    :root[data-look='hardware'] {
+      /* Light falls from above and breaks into soft bands, as it does on a rolled sheet. */
+      --sheen:
+        linear-gradient(104deg, transparent 8%, var(--sheen-1) 24%, transparent 41%, var(--sheen-2) 57%, transparent 68%, var(--sheen-1) 83%, transparent 97%);
+      --metal: var(--brushed) 0 0 / 256px 256px, var(--sheen);
+      --coat: var(--grain) 0 0 / 128px 128px;
+      --bevel: inset 0 1px 0 var(--lit-edge), inset 0 -1px 0 var(--sheen-2);
+      --raised: var(--bevel), 0 0 0 1px var(--cut-edge), 0 2px 5px var(--drop);
+      /* A hole: shade at the top edge, light caught by the bottom one. */
+      --sunk: inset 0 2px 4px var(--drop), inset 0 0 0 1px var(--cut-edge), 0 1px 0 var(--lit-edge);
+      --keycap: linear-gradient(var(--key-top), var(--key-foot));
+      --keycap-shadow:
+        inset 0 1px 0 var(--key-shine), inset 0 -2px 2px oklch(0 0 0 / 0.2), 0 0 0 1px var(--key-rim), 0 2px 3px var(--drop);
+      --keycap-down: inset 0 2px 4px oklch(0 0 0 / 0.5), 0 0 0 1px var(--key-rim);
+      /* Glass over a display. */
+      --glare: linear-gradient(112deg, oklch(1 0 0 / 0.11), oklch(1 0 0 / 0.025) 34%, transparent 34.4%);
+      --glare-soft: linear-gradient(168deg, oklch(1 0 0 / 0.075), transparent 38%);
+      --groove: var(--cut-edge);
+    }
+  }
+
+  @layer components {
+    :root[data-look='hardware'] {
+      /* ---- Chassis ------------------------------------------------------------------------------ */
+
+      :is(.studio, .studio-wait) {
+        background: var(--metal), var(--chassis);
+      }
+      .studio-top,
+      .transport,
+      .studio-status {
+        background: none;
+      }
+      .studio-top {
+        text-shadow: 0 1px 1px var(--sheen-2);
+      }
+      .transport {
+        height: 4rem;
+        border-top: 1px solid var(--groove);
+        box-shadow: inset 0 1px 0 var(--lit-edge), 0 1px 0 var(--groove), 0 2px 0 var(--lit-edge);
+      }
+      .studio-main {
+        padding: 0.5rem 0.375rem 0.25rem;
+      }
+      .studio-status {
+        padding-inline: 1.875rem;
+        background:
+          var(--screw) 0.5rem 50% / 0.8125rem 0.8125rem no-repeat,
+          var(--screw) calc(100% - 0.5rem) 50% / 0.8125rem 0.8125rem no-repeat;
+      }
+      .fa-status-dot {
+        box-shadow: 0 0 6px 1px color-mix(in oklab, currentColor 70%, transparent), inset 0 1px 1px oklch(1 0 0 / 0.5);
+      }
+      .studio-title:not(:focus) {
+        letter-spacing: 0.01em;
+      }
+
+      /* ---- Modules ------------------------------------------------------------------------------ */
+
+      .studio-main .fa-pane-stack {
+        background: var(--metal), var(--plate);
+        border-color: transparent;
+        box-shadow: var(--raised);
+      }
+      .fa-pane-bar {
+        padding-inline: 1.75rem;
+        background:
+          var(--screw) 0.5rem 50% / 0.8125rem 0.8125rem no-repeat,
+          var(--screw) calc(100% - 0.5rem) 50% / 0.8125rem 0.8125rem no-repeat;
+        border-bottom: 1px solid var(--groove);
+        box-shadow: 0 1px 0 var(--lit-edge);
+      }
+      .fa-tab[data-active] {
+        color: var(--accent-ink);
+        text-shadow: 0 0 9px color-mix(in oklab, var(--accent) 55%, transparent);
+      }
+      .fa-tab[data-active] > .fa-icon:first-child {
+        filter: drop-shadow(0 0 3px color-mix(in oklab, var(--accent) 75%, transparent));
+      }
+      .fa-tabs-indicator {
+        background-image: linear-gradient(90deg, transparent, oklch(from var(--accent) calc(l + 0.08) c h) 12% 88%, transparent);
+      }
+      .panel-bar,
+      .steps-bar,
+      .layer-list-bar {
+        border-bottom-color: var(--groove);
+        box-shadow: 0 1px 0 var(--lit-edge);
+        position: relative;
+        z-index: 1;
+      }
+      :is(.prop-group, .lane-list h3) {
+        border-bottom-color: var(--groove);
+        box-shadow: 0 1px 0 var(--lit-edge);
+      }
+      :is(.arrange-side, .lane-list, .drums-pads, .layer-list) {
+        border-right-color: var(--groove);
+      }
+      :is(.prop-group h3, .device h3, .browser-group > h3) {
+        letter-spacing: 0.015em;
+      }
+      /* Long lists read as a screen, and rows of fields lie on a calmer sheet. */
+      .library .studio-scroll {
+        margin: 0 0.375rem 0.375rem;
+        border: 1px solid var(--cut-edge);
+        border-radius: 5px;
+        background: var(--hole);
+        box-shadow: inset 0 2px 4px var(--drop), 0 1px 0 var(--lit-edge);
+      }
+      .browser-group > h3,
+      .browser-actions {
+        background: var(--hole);
+      }
+      .prop-group {
+        background: color-mix(in oklab, var(--plate) 62%, transparent);
+      }
+
+      /* ---- Keys --------------------------------------------------------------------------------- */
+
+      :is(.transport, .panel-bar, .steps-bar, .pad-settings, .device, .prop-group, .part-head, .chain-actions, .layer-list-bar, .browser-import, .player, .fa-dialog, .strip-foot, .fa-popover, .intensity, .stingers, .takes)
+        .fa-btn:is([data-variant='ghost'], [data-variant='secondary']):not(.fa-input-btn, [data-size='xs']) {
+        background: var(--keycap);
+        border-color: transparent;
+        box-shadow: var(--keycap-shadow);
+        color: var(--key-text);
+      }
+      :is(.transport, .panel-bar, .steps-bar, .pad-settings, .device, .prop-group, .part-head, .chain-actions, .layer-list-bar, .browser-import, .player, .fa-dialog, .strip-foot, .fa-popover, .intensity, .stingers, .takes)
+        .fa-btn:is([data-variant='ghost'], [data-variant='secondary']):not(.fa-input-btn, [data-size='xs'], [data-disabled], :disabled):hover {
+        background: linear-gradient(oklch(from var(--key-top) calc(l + 0.05) c h), oklch(from var(--key-foot) calc(l + 0.04) c h));
+      }
+      /* Lit from inside: the lamp is behind the middle of the cap. */
+      .fa-btn:is([data-variant='primary'], [data-variant='soft'], [data-variant='danger-soft'], [data-variant='danger']) {
+        --lamp: var(--accent);
+        --lamp-ink: var(--accent-fg);
+        background: radial-gradient(110% 130% at 50% 38%, oklch(from var(--lamp) calc(l + 0.1) c h), var(--lamp) 55%, oklch(from var(--lamp) calc(l - 0.12) c h));
+        border-color: transparent;
+        box-shadow:
+          inset 0 1px 0 oklch(1 0 0 / 0.55), inset 0 -2px 2px oklch(0 0 0 / 0.18), 0 0 0 1px var(--key-rim), 0 0 12px color-mix(in oklab, var(--lamp) 48%, transparent);
+        color: var(--lamp-ink);
+      }
+      .fa-btn:is([data-variant='danger-soft'], [data-variant='danger']) {
+        --lamp: var(--led-red);
+        --lamp-ink: oklch(0.99 0 0);
+      }
+      .fa-btn:is([data-variant='primary'], [data-variant='soft'], [data-variant='danger-soft'], [data-variant='danger']):not([data-disabled], :disabled):hover {
+        filter: brightness(1.08);
+      }
+      .fa-btn:not([data-size='xs'], [data-disabled], :disabled, .fa-menubar *):active {
+        box-shadow: var(--keycap-down);
+        translate: 0 1px;
+      }
+      .panel-bar :is(.panel-bar-main, .panel-bar-end),
+      .chain-actions {
+        gap: 0.5rem;
+      }
+      .bar-buttons {
+        gap: 3px;
+      }
+      .transport-group {
+        gap: 0.3125rem;
+      }
+      .transport-group + .transport-group {
+        border-left-color: var(--groove);
+        box-shadow: inset 1px 0 0 var(--lit-edge);
+      }
+      .transport .transport-play.transport-play.transport-play {
+        --lamp: oklch(0.62 0.15 150);
+        --lamp-ink: oklch(0.16 0.05 150);
+        width: 3.25rem;
+        margin-inline: 0;
+        color: var(--lamp-ink);
+      }
+      .transport .transport-play.transport-play.transport-play[data-variant='secondary'] {
+        background: radial-gradient(110% 130% at 50% 38%, oklch(0.93 0.17 148), oklch(0.83 0.22 147) 60%, oklch(0.68 0.2 148));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.6), 0 0 0 1px var(--key-rim), 0 0 16px oklch(0.8 0.22 147 / 0.65);
+      }
+      .record-button:not([aria-pressed='true']) .fa-icon {
+        filter: drop-shadow(0 0 4px var(--danger));
+      }
+
+      .workspaces {
+        gap: 4px;
+      }
+      .workspaces button[aria-pressed='true'] {
+        --dim: oklch(0.185 0.003 260);
+        background: radial-gradient(110% 130% at 50% 40%, color-mix(in oklab, var(--accent) 62%, var(--dim)), color-mix(in oklab, var(--accent) 38%, var(--dim)));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.3), 0 0 0 1px var(--key-rim), 0 0 12px color-mix(in oklab, var(--accent) 38%, transparent);
+        color: oklch(from var(--accent) 0.98 0.02 h);
+      }
+
+      .fa-segmented {
+        gap: 2px;
+        background: var(--hole);
+        box-shadow: var(--sunk);
+      }
+      .fa-segmented-item:not([data-pressed]) {
+        color: var(--fg-muted);
+      }
+      :is(.fa-segmented-indicator, .fa-segmented-trigger, .fa-segmented:not([data-ready]) > .fa-segmented-item[data-pressed]) {
+        background: linear-gradient(oklch(from var(--accent) calc(l + 0.06) c h), oklch(from var(--accent) calc(l - 0.07) c h));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5);
+      }
+      .fa-segmented-item[data-pressed],
+      .fa-segmented-trigger {
+        color: var(--accent-fg);
+      }
+
+      /* Mute and solo: tinted caps that light up. */
+      .monitor {
+        gap: 4px;
+      }
+      .monitor button {
+        --lamp: var(--led-red);
+        border-radius: 3px;
+        background: linear-gradient(oklch(from var(--lamp) 0.5 calc(c * 0.42) h), oklch(from var(--lamp) 0.36 calc(c * 0.36) h));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.28), inset 0 -1px 1px oklch(0 0 0 / 0.3), 0 0 0 1px var(--key-rim), 0 1px 2px var(--drop);
+        color: oklch(from var(--lamp) 0.93 0.05 h);
+      }
+      .monitor button[data-kind='solo'] {
+        --lamp: var(--led-yellow);
+      }
+      .monitor button:hover {
+        background: linear-gradient(oklch(from var(--lamp) 0.58 calc(c * 0.5) h), oklch(from var(--lamp) 0.44 calc(c * 0.42) h));
+        color: oklch(from var(--lamp) 0.97 0.03 h);
+      }
+      .monitor button[aria-pressed='true'][data-kind] {
+        background: radial-gradient(110% 130% at 50% 35%, oklch(from var(--lamp) calc(l + 0.1) c h), var(--lamp) 65%);
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.6), 0 0 0 1px var(--key-rim), 0 0 10px color-mix(in oklab, var(--lamp) 70%, transparent);
+        color: oklch(0.16 0.03 60);
+      }
+
+      /* ---- Fields, switches and small faders ------------------------------------------------------ */
+
+      .fa-control:not(.display *) {
+        border-color: transparent;
+        background: var(--hole);
+        box-shadow: var(--sunk);
+      }
+      .fa-control:not(.display *):is(:hover, :focus-within, [data-popup-open]) {
+        border-color: transparent;
+        background: color-mix(in oklab, var(--hole) 90%, var(--fg));
+      }
+      .fa-switch {
+        --_bead: transparent;
+        background: var(--hole);
+        border-radius: 4px;
+        box-shadow: var(--sunk);
+      }
+      .fa-switch::before {
+        border-radius: 4px;
+        background: linear-gradient(90deg, var(--_on), oklch(from var(--_on) calc(l + 0.1) c h));
+        box-shadow: inset 0 0 5px oklch(1 0 0 / 0.45);
+      }
+      .fa-switch[data-checked] {
+        box-shadow: var(--sunk), 0 0 9px color-mix(in oklab, var(--_on) 45%, transparent);
+      }
+      .fa-switch[data-checked]::before {
+        clip-path: inset(0 round 4px);
+      }
+      .fa-switch-thumb {
+        border-radius: 3px;
+        background:
+          repeating-linear-gradient(90deg, transparent 0 1px, oklch(0 0 0 / 0.35) 1px 2px, oklch(1 0 0 / 0.14) 2px 3px) 50% / 7px 60% no-repeat,
+          linear-gradient(var(--cap-1), var(--cap-2) 45%, var(--cap-3));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.4), 0 0 0 1px oklch(0 0 0 / 0.6), 0 1px 3px oklch(0 0 0 / 0.7);
+      }
+      .fa-slider-track {
+        background: var(--ladder);
+        box-shadow: var(--sunk);
+      }
+      .fa-slider-fill {
+        background: linear-gradient(oklch(from var(--_on) calc(l + 0.08) c h), var(--_on));
+      }
+      .fa-slider-range {
+        filter: drop-shadow(0 0 3px color-mix(in oklab, var(--_on) 65%, transparent));
+      }
+      .fa-slider-thumb::before {
+        inset: -1px 1.5px;
+        border-radius: 2px;
+        background:
+          linear-gradient(90deg, transparent calc(50% - 0.75px), oklch(0.97 0 0) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+          linear-gradient(90deg, var(--cap-3), var(--cap-1) 28%, var(--cap-2) 50%, var(--cap-1) 72%, var(--cap-3));
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.7), 0 2px 4px oklch(0 0 0 / 0.7);
+      }
+
+      /* ---- Knobs -------------------------------------------------------------------------------- */
+
+      .knob-dial svg {
+        stroke-width: 2;
+      }
+      .knob-track {
+        stroke: color-mix(in oklab, oklch(0.1 0 0) 74%, var(--ring));
+      }
+      .knob-value {
+        stroke: var(--ring);
+        filter: drop-shadow(0 0 1.5px var(--ring));
+      }
+      .transport-level .knob-value {
+        stroke: var(--accent);
+        filter: drop-shadow(0 0 1.5px var(--accent));
+      }
+      .knob-hand {
+        display: none;
+      }
+      /* The ribbed skirt and the pointer turn with the value. The shadow and the light on the top do not. */
+      .knob-dial {
+        isolation: isolate;
+      }
+      .knob-dial::before,
+      .knob-dial::after {
+        content: '';
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      .knob-dial::before {
+        inset: 15%;
+        background: var(--cap-3);
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.65), 0 0.1875rem 0.3125rem oklch(0 0 0 / 0.75), 0 0.0625rem 0.0625rem oklch(0 0 0 / 0.6);
+      }
+      .knob-cap {
+        position: absolute;
+        inset: 15%;
+        z-index: 1;
+        display: block;
+        border-radius: 50%;
+      }
+      .knob-cap::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: repeating-conic-gradient(oklch(0.4 0.004 260) 0 7deg, oklch(0.1 0.004 260) 7deg 15deg);
+        mask: radial-gradient(circle closest-side, transparent 83%, black 85%);
+      }
+      .knob-dial::after {
+        inset: 21%;
+        background:
+          radial-gradient(circle at 50% 18%, oklch(1 0 0 / 0.22), transparent 62%),
+          conic-gradient(from 20deg, var(--cap-2), var(--cap-1) 9%, var(--cap-2) 19%, var(--cap-3) 33%, var(--cap-2) 48%, var(--cap-1) 59%, var(--cap-2) 69%, var(--cap-3) 84%, var(--cap-2));
+        box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.08), inset 0 -1px 2px oklch(0 0 0 / 0.5);
+      }
+      .knob-cap::after {
+        content: '';
+        position: absolute;
+        inset: 4% auto auto 50%;
+        width: max(1.75px, 8%);
+        height: 36%;
+        translate: -50%;
+        border-radius: 1px;
+        background: oklch(0.99 0 0);
+        box-shadow: 0 0 2px oklch(0 0 0 / 0.8);
+      }
+      .knob-label {
+        color: var(--fg);
+        opacity: 0.86;
+      }
+
+      /* ---- Channel faders ----------------------------------------------------------------------- */
+
+      .fader {
+        --cap-h: 2.375rem;
+        width: 1.75rem;
+      }
+      .fader-track {
+        width: 0.3125rem;
+        inset-block: calc(var(--cap-h) / 2 - 0.375rem);
+        border-radius: 3px;
+        background: linear-gradient(90deg, oklch(0.03 0 0), oklch(0.13 0 0));
+        box-shadow: inset 0 2px 3px oklch(0 0 0 / 0.9), 0 0 0 1px oklch(0 0 0 / 0.55), 1px 1px 0 1px var(--lit-edge);
+      }
+      .fader-track::after {
+        display: none;
+      }
+      .fader-cap {
+        left: 1px;
+        width: calc(100% - 2px);
+        border: 0;
+        border-radius: 3px;
+        /* A saddle: ridges above and below, hollow where the finger goes. */
+        background:
+          repeating-linear-gradient(transparent 0 2px, oklch(0 0 0 / 0.5) 2px 3px, oklch(1 0 0 / 0.12) 3px 4px) 0 0.25rem / 100% 0.625rem no-repeat,
+          repeating-linear-gradient(transparent 0 2px, oklch(0 0 0 / 0.5) 2px 3px, oklch(1 0 0 / 0.12) 3px 4px) 0 calc(100% - 0.25rem) / 100% 0.625rem no-repeat,
+          linear-gradient(oklch(0.58 0.004 260), oklch(0.36 0.004 260) 7%, oklch(0.27 0.004 260) 34%, oklch(0.15 0.004 260) 48%, oklch(0.23 0.004 260) 52%, oklch(0.4 0.004 260) 68%, oklch(0.29 0.004 260) 90%, oklch(0.13 0.004 260));
+        box-shadow:
+          inset 1px 0 0 oklch(1 0 0 / 0.14), inset -1px 0 0 oklch(0 0 0 / 0.4), 0 0 0 1px oklch(0 0 0 / 0.75), 0 0.375rem 0.5rem oklch(0 0 0 / 0.65), 0 0.125rem 0.125rem oklch(0 0 0 / 0.5);
+      }
+      .fader-cap::after {
+        inset: calc(50% - 1px) 1px auto;
+        background: oklch(0.98 0 0);
+        box-shadow: 0 0 3px oklch(1 0 0 / 0.4);
+      }
+      .strip-fader :is(.strip-scale, .level) {
+        margin-block: 1.1875rem;
+      }
+      .strip-scale {
+        color: var(--fg-muted);
+      }
+      .strip-scale span::after {
+        content: '';
+        position: absolute;
+        top: calc(50% - 0.5px);
+        left: calc(100% + 0.3125rem);
+        width: 1.6875rem;
+        height: 1px;
+        background: linear-gradient(90deg, var(--fg-subtle) 0 0.5rem, transparent 0 1.1875rem, var(--fg-subtle) 0);
+        opacity: 0.7;
+      }
+
+      /* ---- LED ladders -------------------------------------------------------------------------- */
+
+      .level {
+        --leds: 24;
+        --step: calc(1 / var(--leds));
+        --scale:
+          linear-gradient(var(--run), var(--led-green) calc(17 / 24 * 100%), var(--led-yellow) 0 calc(21 / 24 * 100%), var(--led-orange) 0 calc(23 / 24 * 100%), var(--led-red) 0);
+        border-radius: 2px;
+        background: var(--ladder);
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.75), 0 0 0 2px var(--lit-edge), inset 0 1px 3px black;
+      }
+      .level::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: var(--scale);
+        opacity: var(--led-off);
+      }
+      .level-fill {
+        background: var(--scale);
+        filter: saturate(1.1);
+      }
+      .level[data-orientation='vertical'] .level-fill {
+        clip-path: inset(calc(100% - round(up, var(--level, 0), var(--step)) * 100%) 0 0 0);
+      }
+      .level[data-orientation='horizontal'] .level-fill {
+        clip-path: inset(0 calc(100% - round(up, var(--level, 0), var(--step)) * 100%) 0 0);
+      }
+      /* The peak stays lit as one LED of the ladder. */
+      .level .level-held.level-held {
+        inset: 0;
+        width: auto;
+        height: auto;
+        background: var(--scale);
+        opacity: min(1, var(--held, 0) * 20);
+      }
+      .level[data-orientation='vertical'] .level-held.level-held {
+        clip-path: inset(calc(100% - round(up, var(--held, 0), var(--step)) * 100%) 0 calc((round(up, var(--held, 0), var(--step)) - var(--step)) * 100%) 0);
+      }
+      .level[data-orientation='horizontal'] .level-held.level-held {
+        clip-path: inset(0 calc(100% - round(up, var(--held, 0), var(--step)) * 100%) 0 calc((round(up, var(--held, 0), var(--step)) - var(--step)) * 100%));
+      }
+      /* The bars between the LEDs, and the lens of each one. */
+      .level::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+          repeating-linear-gradient(var(--run), transparent 0 calc(var(--step) * 100% - 1.5px), var(--ladder) 0 calc(var(--step) * 100%)),
+          linear-gradient(90deg, oklch(0 0 0 / 0.28), oklch(1 0 0 / 0.16) 40%, oklch(0 0 0 / 0.28));
+      }
+      .level[data-orientation='horizontal'] {
+        height: 0.5rem;
+      }
+      .transport-meters {
+        gap: 5px;
+        padding: 5px;
+        border-radius: 4px;
+        background: var(--hole);
+        box-shadow: var(--sunk);
+      }
+      .transport-meters .level {
+        --leds: 36;
+        --scale:
+          linear-gradient(var(--run), var(--led-green) calc(25 / 36 * 100%), var(--led-yellow) 0 calc(31 / 36 * 100%), var(--led-orange) 0 calc(34 / 36 * 100%), var(--led-red) 0);
+        height: 0.4375rem;
+        box-shadow: none;
+      }
+
+      /* ---- Displays ----------------------------------------------------------------------------- */
+
+      .display {
+        position: relative;
+        height: 3.125rem;
+        border-radius: 6px;
+        box-shadow:
+          inset 0 2px 6px oklch(0 0 0 / 0.55), 0 0 0 1px oklch(0 0 0 / 0.8), 0 0 0 4px var(--ladder), 0 0 0 5px var(--lit-edge), 0 6px 8px var(--drop);
+      }
+      .display::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: var(--glare);
+        pointer-events: none;
+      }
+      .display-cell {
+        border-left-color: color-mix(in oklab, var(--display-ink) 20%, transparent);
+      }
+      :is(.display-value, .display-place, .display-time, .display-now, .display-cell input) {
+        text-shadow: 0 0 7px var(--display-glow);
+      }
+      .display .display-label {
+        color: color-mix(in oklab, var(--display-ink) 62%, var(--display));
+      }
+      .display .fa-input-unit {
+        color: color-mix(in oklab, var(--display-ink) 62%, var(--display));
+      }
+      .display-value,
+      .display-cell[data-cell='range']:not([data-on]) .display-value {
+        font-family: var(--font-mono);
+        color: var(--display-ink);
+        letter-spacing: -0.02em;
+      }
+      .display-cell[data-on] {
+        background: color-mix(in oklab, var(--display-ink) 18%, transparent);
+      }
+      .display-cell[data-on] .display-value {
+        color: var(--display-ink);
+      }
+      .display-clock {
+        width: 9.25rem;
+        gap: 0.25rem;
+        padding-inline: 0.75rem;
+      }
+      /* Seven segments, with the unlit ones showing faintly behind. */
+      :is(.display-place, .display-time) {
+        position: relative;
+        justify-self: end;
+        font-family: 'DSEG7 Classic', var(--font-mono);
+        font-weight: 700;
+        letter-spacing: 0;
+        white-space: pre;
+      }
+      .display-place {
+        font-size: 1.3125rem;
+        line-height: 1;
+      }
+      .display-time {
+        font-size: 0.75rem;
+        line-height: 1;
+        opacity: 1;
+      }
+      :is(.display-place, .display-time)::before {
+        position: absolute;
+        inset-block: 0;
+        right: 0;
+        color: var(--display-ink);
+        opacity: 0.09;
+        text-shadow: none;
+      }
+      .display-place::before {
+        content: '888.8.88';
+      }
+      .display-time::before {
+        content: '88:88.8';
+      }
+      .display-cell[data-cell='tempo'] input {
+        font-family: 'DSEG7 Classic', var(--font-mono);
+        font-size: 0.8125rem;
+        letter-spacing: 0;
+      }
+
+      /* Wells: a lit screen behind glass. */
+      .sticky-view::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        box-shadow: inset 0 3px 8px oklch(0 0 0 / 0.4), inset 0 0 0 1px oklch(0 0 0 / 0.4);
+        pointer-events: none;
+      }
+      :is(.spectrum, .chain-graph, .device-graph, .clip-strip, .clip-wave, .player-wave, .export-result, .code) {
+        position: relative;
+        box-shadow: var(--sunk);
+      }
+      :is(.spectrum, .chain-graph, .device-graph)::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: var(--glare-soft);
+        box-shadow: inset 0 2px 7px oklch(0 0 0 / 0.55);
+        pointer-events: none;
+      }
+      :is(.piano-chord strong, .export-result dd) {
+        text-shadow: 0 0 7px var(--display-glow);
+      }
+
+      /* ---- Scribble strips ---------------------------------------------------------------------- */
+
+      /* A backlit label in the part's colour: the head of a strip, a tracker channel, the inspector. */
+      :is(.strip > header, .tracker-name, .part-head) {
+        --tape: oklch(from var(--part, var(--fg-subtle)) 0.8 calc(c * 0.86) h);
+        color: oklch(0.17 0.02 260);
+      }
+      .strip > header,
+      .tracker-name {
+        border-radius: 3px;
+        background: linear-gradient(oklch(from var(--tape) calc(l + 0.05) c h), var(--tape) 60%, oklch(from var(--tape) calc(l - 0.05) c h));
+        box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.35), inset 0 0 0 1px oklch(0 0 0 / 0.25), 0 0 0 1px oklch(0 0 0 / 0.75), 0 1px 0 1px var(--lit-edge);
+      }
+
+      /* ---- Mixer -------------------------------------------------------------------------------- */
+
+      .mixer {
+        background: var(--metal), var(--chassis);
+      }
+      .spectrum {
+        margin: 0.5rem 0.5rem 0.125rem;
+        border: 0;
+        border-radius: 5px;
+      }
+      .mixer-strips {
+        gap: 0.3125rem;
+        padding: 0.5rem 0.25rem 0.5rem 0.5rem;
+      }
+      .strip {
+        --row-sends: 3.625rem;
+        --row-monitor: 1.875rem;
+        --row-pan: 3.375rem;
+        width: 7.25rem;
+        border: 0;
+        border-radius: 5px;
+        background: var(--coat), linear-gradient(var(--plate), var(--plate-2));
+        box-shadow: var(--raised);
+      }
+      .strip[data-selected] {
+        background: var(--coat), linear-gradient(var(--plate), var(--plate-2));
+        box-shadow: var(--raised), inset 0 0 0 1.5px var(--accent), 0 0 12px color-mix(in oklab, var(--accent) 35%, transparent);
+      }
+      .strip-master {
+        width: 10.75rem;
+        margin: 0.5rem 0.5rem 0.5rem 0.25rem;
+        --part: var(--accent);
+      }
+      .strip > header {
+        margin: 0.375rem 0.375rem 0.3125rem;
+        border-top: 0;
+      }
+      .strip > header button,
+      .strip-master > header {
+        height: 1.625rem;
+      }
+      .strip-master > header {
+        width: auto;
+        justify-content: center;
+      }
+      .strip-mark {
+        color: inherit;
+        opacity: 0.72;
+      }
+      .strip-inserts {
+        margin-inline: 0.375rem;
+        border: 0;
+        border-radius: 4px;
+        background: var(--hole);
+        box-shadow: var(--sunk);
+      }
+      .strip-sends {
+        border-bottom-color: var(--groove);
+        box-shadow: 0 1px 0 var(--lit-edge);
+        padding-top: 0.4375rem;
+      }
+      .strip-sends .knob-dial {
+        width: 2rem;
+      }
+      .strip-monitor {
+        padding: 0.5rem 0.5rem 0;
+      }
+      .strip-monitor .monitor {
+        gap: 0.375rem;
+      }
+      .strip-monitor .monitor button {
+        height: 1.375rem;
+      }
+      .strip-pan {
+        padding-top: 0.5rem;
+      }
+      .strip-pan .knob-dial {
+        width: 2.75rem;
+      }
+      .strip-fader {
+        gap: 0.375rem;
+        padding-top: 0.375rem;
+      }
+      .strip-fader .level {
+        width: 0.5625rem;
+      }
+      .strip-fader .level + .level {
+        margin-left: 0.0625rem;
+      }
+      :is(.strip-value, .strip-readout) {
+        color: var(--display-ink);
+      }
+      .strip-value {
+        min-width: 4.5rem;
+        padding: 0.1875rem 0.375rem;
+        border-radius: 3px;
+        background: var(--display);
+        box-shadow: var(--sunk);
+        font-family: var(--font-mono);
+        line-height: 1;
+        text-align: center;
+        text-shadow: 0 0 6px var(--display-glow);
+      }
+      .strip-foot {
+        height: 3.375rem;
+        padding-inline: 0.375rem;
+      }
+      .strip-readout {
+        margin: 0.5rem 0.5rem 0;
+        height: calc(var(--row-monitor) + var(--row-pan) - 0.5rem);
+        padding: 0.375rem 0.5rem;
+        align-content: space-evenly;
+        border-radius: 4px;
+        background: var(--display);
+        box-shadow: var(--sunk);
+      }
+      .readout > :nth-child(2) {
+        font-family: var(--font-mono);
+        text-shadow: 0 0 6px var(--display-glow);
+      }
+      .readout > :is(:first-child, :last-child) {
+        color: color-mix(in oklab, var(--display-ink) 58%, var(--display));
+      }
+      .phase {
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.75), 0 0 0 2px var(--lit-edge);
+        background: linear-gradient(to right, var(--led-red), var(--ladder) 45% 60%, var(--led-green));
+      }
+      .chain-slot:not(.chain-add) {
+        background: linear-gradient(var(--key-top), var(--key-foot));
+        box-shadow: inset 0 1px 0 var(--key-shine), 0 0 0 1px var(--key-rim);
+        color: var(--key-text);
+      }
+      .chain-slot:not(.chain-add):is(:hover, [data-popup-open]) {
+        filter: brightness(1.12);
+      }
+      .chain-slot[data-drawn] {
+        box-shadow: inset 2px 0 var(--accent), 0 0 0 1px var(--key-rim);
+      }
+      @container mixer (max-height: 38rem) {
+        .strip {
+          --row-sends: 3.375rem;
+          --row-pan: 2.75rem;
+        }
+        .strip-pan .knob-dial {
+          width: 2.25rem;
+        }
+        .strip-sends .knob-dial {
+          width: 1.875rem;
+        }
+        .strip-master .master-fx .knob-dial {
+          width: 1.75rem;
+        }
+      }
+      @container mixer (max-height: 30rem) {
+        .strip {
+          --row-pan: 2.125rem;
+        }
+        .strip-pan .knob-dial {
+          width: 1.625rem;
+        }
+        .strip-readout {
+          padding-block: 0.1875rem;
+        }
+      }
+
+      /* ---- Arrangement and tracker heads --------------------------------------------------------- */
+
+      .arrange-corner,
+      .arrange-corner > *,
+      .arrange-head,
+      .layer-row {
+        border-bottom-color: var(--groove);
+      }
+      .arrange-head {
+        box-shadow: inset 0 1px 0 var(--lit-edge);
+        padding-left: 0.875rem;
+      }
+      .arrange-head::before {
+        inset: 0.3125rem auto 0.3125rem 0.25rem;
+        border-radius: 2px;
+        box-shadow: 0 0 6px color-mix(in oklab, var(--part) 60%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.5);
+      }
+      .arrange-head[data-selected] {
+        background: linear-gradient(90deg, color-mix(in oklab, var(--part) 34%, transparent), color-mix(in oklab, var(--part) 8%, transparent));
+      }
+      .tracker-heads {
+        height: 2.75rem;
+        border-bottom-color: var(--groove);
+      }
+      .tracker-head {
+        grid-template-rows: 1fr 0.5rem;
+        padding-block: 0.3125rem;
+        gap: 0.25rem 0.5rem;
+        border-top: 0;
+        border-right-color: var(--groove);
+        box-shadow: inset 1px 0 0 var(--lit-edge);
+      }
+      .tracker-head .level {
+        height: 5px;
+      }
+      .tracker-name {
+        height: 1.1875rem;
+        padding-inline: 0.5rem;
+      }
+      .part-head {
+        border-top: 0;
+        background: linear-gradient(oklch(from var(--tape) calc(l + 0.05) c h), var(--tape) 60%, oklch(from var(--tape) calc(l - 0.05) c h));
+        box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.35), 0 1px 0 oklch(0 0 0 / 0.75), 0 2px 0 var(--lit-edge);
+      }
+      .part-head > span:not(.part-swatch) {
+        color: oklch(0.17 0.02 260 / 0.72);
+      }
+      .playhead {
+        box-shadow: 0 0 6px oklch(1 0 0 / 0.5);
+      }
+
+      /* ---- Devices, pads and steps --------------------------------------------------------------- */
+
+      .device:not(.device-add) {
+        border-color: transparent;
+        border-radius: 5px;
+        background: var(--coat), linear-gradient(var(--plate), var(--plate-2));
+        box-shadow: var(--raised);
+      }
+      .device > header {
+        border-bottom-color: var(--groove);
+        box-shadow: 0 1px 0 var(--lit-edge);
+      }
+      .drum-pad,
+      .pad:not(.pad-add) {
+        --rubber: oklch(0.33 0.004 260);
+        border-color: transparent;
+        border-radius: 0.375rem;
+        background:
+          radial-gradient(120% 110% at 50% 45%, color-mix(in oklab, var(--part) calc(var(--hit, 0) * 100%), transparent), transparent 85%),
+          var(--coat),
+          linear-gradient(oklch(from var(--rubber) calc(l + 0.05) c h), var(--rubber) 30%, oklch(from var(--rubber) calc(l - 0.06) c h));
+        box-shadow:
+          inset 0 1px 0 oklch(1 0 0 / 0.2), inset 0 -3px 5px oklch(0 0 0 / 0.35), 0 0 0 1.5px oklch(0 0 0 / 0.75), 0 3px 5px var(--drop), 0 0 calc(var(--hit, 0) * 22px) color-mix(in oklab, var(--part) 85%, transparent);
+        color: oklch(0.96 0 0);
+      }
+      .drum-pad:hover {
+        border-color: transparent;
+        filter: brightness(1.1);
+      }
+      .drum-pad[data-selected] {
+        border-color: var(--part);
+      }
+      .drum-pad:active {
+        translate: 0 1px;
+      }
+      .drum-pad-note {
+        color: oklch(0.96 0 0 / 0.7);
+      }
+      .drum-pad-key {
+        border-color: oklch(0 0 0 / 0.7);
+        background: oklch(0.12 0 0);
+        box-shadow: 0 1px 0 oklch(1 0 0 / 0.16);
+      }
+      .pad:not(.pad-add) {
+        box-shadow:
+          inset 0 1px 0 oklch(1 0 0 / 0.2), inset 0 -3px 5px oklch(0 0 0 / 0.35), inset 0 -4px 0 color-mix(in oklab, var(--part) 60%, black), 0 0 0 1.5px oklch(0 0 0 / 0.75), 0 3px 5px var(--drop);
+      }
+      .pad[data-chosen] {
+        border-color: var(--part);
+      }
+      .pad[data-on],
+      .pad[data-queued] {
+        background: radial-gradient(120% 120% at 50% 40%, oklch(from var(--part) calc(l + 0.12) c h), var(--part) 60%, oklch(from var(--part) calc(l - 0.12) c h));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5), 0 0 0 1.5px oklch(0 0 0 / 0.75), 0 0 20px color-mix(in oklab, var(--part) 60%, transparent);
+        color: oklch(0.17 0.02 260);
+      }
+      .steps-name {
+        background: var(--plate-2);
+        border-right-color: var(--groove);
+      }
+      .step {
+        margin: 2.5px 2px;
+        border-radius: 3px;
+        background: linear-gradient(oklch(0.39 0.004 260), oklch(0.27 0.004 260));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), 0 0 0 1px oklch(0 0 0 / 0.6);
+      }
+      .step[data-odd] {
+        background: linear-gradient(oklch(0.31 0.004 260), oklch(0.21 0.004 260));
+      }
+      .step:hover {
+        background: linear-gradient(oklch(0.46 0.004 260), oklch(0.34 0.004 260));
+      }
+      .step[data-on] {
+        background: color-mix(in oklab, var(--part) 34%, oklch(0.16 0 0));
+        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.25), 0 0 0 1px oklch(0 0 0 / 0.6), 0 0 7px color-mix(in oklab, var(--part) 55%, transparent);
+      }
+      .step[data-on]::before {
+        background: linear-gradient(oklch(from var(--part) calc(l + 0.1) c h), var(--part));
+      }
+
+      /* ---- Keyboard ----------------------------------------------------------------------------- */
+
+      .piano {
+        background: var(--metal), var(--chassis);
+      }
+      .piano-overview {
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.75), 0 0 0 2px var(--lit-edge);
+      }
+      .piano-keys,
+      .play-keys {
+        position: relative;
+        padding: 0;
+        border: 0;
+        border-radius: 0 0 4px 4px;
+        box-shadow: 0 0 0 1px oklch(0 0 0 / 0.8), 0 0 0 2px var(--lit-edge);
+        background: oklch(0.08 0 0);
+      }
+      /* The felt the keys come out from under. */
+      .piano-keys::before,
+      .play-keys::before {
+        content: '';
+        position: absolute;
+        z-index: 1;
+        inset: 0 0 auto;
+        height: 0.25rem;
+        background: linear-gradient(oklch(0.24 0.09 22), oklch(0.4 0.15 25));
+        box-shadow: 0 3px 5px oklch(0 0 0 / 0.55);
+        pointer-events: none;
+      }
+
+      /* ---- Things that float ---------------------------------------------------------------------- */
+
+      .glass-overlay:not(.fa-tooltip) {
+        border-color: transparent;
+        background: linear-gradient(color-mix(in oklab, var(--surface-flat-3) 55%, transparent) 0 0), var(--metal), var(--surface-flat-3);
+        box-shadow: var(--bevel), 0 0 0 1px var(--cut-edge), 0 12px 32px oklch(0 0 0 / 0.55);
+      }
+      .chain-knobs .knob-dial,
+      .device-knobs .knob-dial {
+        width: 2.75rem;
+      }
+      .master-fx {
+        padding-top: 0.125rem;
+      }
+      .master-fx .knob-dial {
+        width: 2.25rem;
+      }
+      .transport-level .knob-dial {
+        width: 2.375rem;
+      }
+      .arrange-head .knob {
+        right: 0.125rem;
+        bottom: 0.125rem;
+      }
+      .arrange-head .knob-dial {
+        width: 1.625rem;
+      }
+      .arrange-value {
+        margin-right: 1.625rem;
+      }
+
+      @media (max-width: 48rem) {
+        .transport {
+          height: auto;
+          padding-block: 0.625rem 0.5rem;
+        }
+        .studio-main {
+          padding: 0;
+        }
+        .studio-status {
+          padding-inline: 0.625rem;
+          background: none;
+        }
+      }
+    }
+  }
+}

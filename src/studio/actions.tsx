@@ -11,6 +11,7 @@ import {
   IconSkipBack, IconTrash, IconUndo, IconUpload,
 } from './icons'
 import { keepPhrase, toggleRecord } from './live'
+import { LOOKS, setLook, type Look } from './look'
 import { panel, PANELS, WORKSPACES, type PanelId } from './panels'
 import { newProject, openDemo, openProject, saveCopy, useSession } from './session'
 import { redo, setStudio, studio, toggleMute, toggleSolo, undo } from './store'
@@ -129,6 +130,7 @@ const list: Action[] = [
     ...(i < 9 ? { keys: `alt+${i + 1}` } : {}),
   })),
   ...Object.entries(WORKSPACES).map(([id, w]): Action => ({ id: 'workspace.' + id, label: `${w.label} workspace`, group: 'View', run: () => openWorkspace(id) })),
+  ...(Object.keys(LOOKS) as Look[]).map((id): Action => ({ id: 'look.' + id, label: `${LOOKS[id]} look`, group: 'View', run: () => setLook(id) })),
   { id: 'view.appearance', label: 'Appearance…', group: 'View', icon: <IconSettings />, run: () => showDialog('appearance') },
   { id: 'help.shortcuts', label: 'Keyboard shortcuts', group: 'Help', icon: <IconSearch />, keys: 'mod+/', run: () => showDialog('shortcuts') },
   { id: 'help.about', label: 'Samples and rights', group: 'Help', run: () => showDialog('about') },

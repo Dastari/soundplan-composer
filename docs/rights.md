@@ -10,6 +10,7 @@ The code is MIT. The files below are not all under that licence.
 | Demo scores | `public/demos` | MIT, with Soundplan |
 | VexFlow | dependency | MIT |
 | Bravura and Academico fonts | inside VexFlow | SIL Open Font License 1.1 |
+| DSEG7 Classic font, by keshikan | `src/assets/dseg` | SIL Open Font License 1.1, in the same folder |
 | LAME, in `wasm-media-encoders` | dependency | LGPL 2.0 |
 | libvorbis, in `wasm-media-encoders` | dependency | BSD |
 

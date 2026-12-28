@@ -100,6 +100,7 @@ export function Knob(props: DialProps & { caption?: boolean; colour?: string }) 
             {Math.abs(angle - zero) > 0.5 && <path className="knob-value" d={arc(zero, angle)} />}
             <path className="knob-hand" d={`M ${point(angle, 4)} L ${point(angle, 8.5)}`} />
           </svg>
+          <span className="knob-cap" style={{ rotate: `${angle.toFixed(1)}deg` }} />
         </span>
       </Tooltip>
       {caption && (

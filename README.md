@@ -39,6 +39,10 @@ The server only sends files. Projects and imported audio stay in the browser's o
 
 **In and out.** It opens Soundplan scores and bundles, MIDI files and audio. It writes WAV, MP3, Ogg, stems, MIDI, MusicXML, and a bundle with the score, its instruments and only the samples it needs. **File → Use in a game** shows the code that plays it.
 
+**Two looks.** The studio is flat by default. **View → Hardware** draws it as a desk instead: brushed metal, turned knobs, fader caps, LED ladders and lit displays. Both follow the light and dark modes and every palette under **View → Appearance**.
+
+![The mixer in the hardware look](docs/hardware.png)
+
 <kbd>Ctrl</kbd>+<kbd>K</kbd> finds any command. **Help → Keyboard shortcuts** lists the keys.
 
 ![Guitar tab](docs/score.png)

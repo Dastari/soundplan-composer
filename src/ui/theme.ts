@@ -36,12 +36,16 @@ export interface Theme {
   rem: number
   mono: string
   sans: string
+  /** The hardware look: things have an edge that catches the light. */
+  relief: boolean
+  /** Its lit scales. */
+  led: string
 }
 const PARTS = 12
 const EMPTY: Theme = {
   ...{ canvas: '', surface: '', raised: '', text: '', muted: '', faint: '', line: '', lineStrong: '', hover: '', well: '', wellLine: '', display: '' },
   ...{ accent: '', accentSoft: '', accentText: '', onAccent: '', onPart: '', keyWhite: '', keyBlack: '', keyInk: '', success: '', warning: '', danger: '' },
-  ...{ parts: [''], partsSoft: [''], partsText: [''], rem: 16, mono: 'monospace', sans: 'sans-serif' },
+  ...{ parts: [''], partsSoft: [''], partsText: [''], rem: 16, mono: 'monospace', sans: 'sans-serif', relief: false, led: '' },
 }
 
 let current: Theme | undefined
@@ -91,6 +95,8 @@ function measure(): Theme {
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
     mono: family('--font-mono'),
     sans: family('--font-sans'),
+    relief: document.documentElement.dataset.look === 'hardware',
+    led: colour('var(--ring, var(--accent))'),
   }
   probe.remove()
   return theme

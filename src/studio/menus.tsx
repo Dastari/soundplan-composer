@@ -5,6 +5,7 @@ import { canPaste } from './commands'
 import { PANELS, WORKSPACES, type PanelId } from './panels'
 import { openDemo, openProject, useSession } from './session'
 import { useLive } from './live'
+import { LOOKS, setLook, useLook, type Look } from './look'
 import { useStudio } from './store'
 import { hidePanel, isOpen, openWorkspace, showPanel, useUi } from './ui-state'
 
@@ -33,6 +34,7 @@ export function StudioMenus() {
   const { loopOn, metronome, countIn, follow, armed } = useStudio()
   const kept = useLive((s) => s.kept > 0)
   const layout = useUi((s) => s.layout)
+  const look = useLook((s) => s.look)
   const menus = useMemo((): MenubarMenu[] => {
     const none = !picked && 'Select notes first'
     const noChannel = !channels && 'Add a channel first'
@@ -138,12 +140,13 @@ export function StudioMenus() {
             items: (Object.keys(PANELS) as PanelId[]).map((id) => check('view.' + id, isOpen(layout, id), (on) => (on ? showPanel(id) : hidePanel(id)))),
           },
           { kind: 'group', id: 'v2', label: 'Workspaces', items: Object.entries(WORKSPACES).map(([id, w]) => ({ id: 'workspace.' + id, label: w.label, onSelect: () => openWorkspace(id) })) },
-          { kind: 'separator', id: 'v3' },
+          { kind: 'radio', id: 'v3', label: 'Look', value: look, onValueChange: (id) => setLook(id as Look), options: Object.entries(LOOKS).map(([value, label]) => ({ value, label })) },
+          { kind: 'separator', id: 'v4' },
           item('view.appearance'),
         ],
       },
       { id: 'help', label: 'Help', items: [item('help.shortcuts'), item('help.about')] },
     ]
-  }, [demos, projects, past, future, picked, channels, loopOn, metronome, countIn, follow, armed, kept, layout])
+  }, [demos, projects, past, future, picked, channels, loopOn, metronome, countIn, follow, armed, kept, layout, look])
   return <Menubar aria-label="Studio" menus={menus} size="sm" />
 }

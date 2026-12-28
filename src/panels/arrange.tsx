@@ -19,7 +19,7 @@ import { ActionItem } from '~/studio/note-menu'
 import { editSong, gesture, isAudible, selectChannel, selectLayer, setStudio, studio, useSong, useStudio } from '~/studio/store'
 import { showPanel } from '~/studio/ui-state'
 import { Num, PanelBar } from '~/ui/bits'
-import { drag, useFrame, type Draw } from '~/ui/canvas'
+import { drag, gloss, useFrame, type Draw } from '~/ui/canvas'
 import { Knob, levelCurve, showLevel } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
 import { partColour, partSoft, partVar, useTheme, type Theme } from '~/ui/theme'
@@ -227,6 +227,7 @@ export function Arrange() {
         g.fillStyle = colour
         g.globalAlpha *= on ? 1 : 0.82
         g.fillRect(left, y, w, strip + 1)
+        gloss(g, t, y, strip + 1, () => g.fillRect(left, y, w, strip + 1))
         g.globalAlpha = 1
         if (w > rem * 1.5) {
           g.fillStyle = t.onPart
@@ -325,6 +326,7 @@ export function Arrange() {
       g.beginPath()
       g.roundRect(left + 0.5, y + 2, right - left - 1.5, line - 5, 3)
       g.fill()
+      gloss(g, t, y + 2, line - 5, () => g.fill(), 0.6)
       g.strokeStyle = on ? t.accent : t.lineStrong
       g.lineWidth = 1
       g.stroke()
