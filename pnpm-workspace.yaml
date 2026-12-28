@@ -1,0 +1,4 @@
+# These two come from GitHub releases. They are not on npm, so pnpm cannot look up their age there.
+minimumReleaseAgeExclude:
+  - glass-ux
+  - soundplan
