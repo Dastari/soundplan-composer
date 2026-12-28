@@ -23,8 +23,10 @@ test('reaches every menu and workspace on a phone', async ({ studio: page }) => 
 test('stacks the drum pads, their settings and the step grid on a phone', async ({ studio: page }) => {
   await page.getByRole('combobox', { name: 'Workspace' }).click()
   await page.getByRole('option', { name: 'Record' }).click()
-  await page.getByRole('tab', { name: /^More/ }).or(page.getByRole('button', { name: /^More/ })).first().click()
-  await page.getByText('Drum kit', { exact: true }).last().click()
+  // The old workspace has its own More button. Wait for the new one to take its place.
+  await expect(page.getByRole('tab', { name: 'Keyboard' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: /^More tabs/ }).click()
+  await page.getByRole('menuitem', { name: 'Drum kit' }).click()
   await page.getByRole('button', { name: 'Add a drum kit' }).click()
   const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!
   const [pads, last, grid] = [await box('.drums-pads'), await box('.drums-pads > :last-child'), await box('.steps-scroll')]
