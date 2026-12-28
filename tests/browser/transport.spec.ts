@@ -164,7 +164,9 @@ test('a solo silences everything else, also a recording, and is heard whatever p
   // It opens playing its recording, with the notes of the same music beside it from bar 23.
   await demo(page, 'Finale')
   const level = (name: string) => () => page.locator('.arrange').getByRole('img', { name: new RegExp(`^${name}\\b.* level$`) }).first().evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--level')) || 0)
-  await page.locator('.arrange .lanes').click({ position: { x: 620, y: 8 } })
+  // Picked and Riff both play from here for half a minute.
+  await page.locator('.arrange .lanes').click({ position: { x: 390, y: 8 } })
+  await expect(page.locator('.display-place')).toHaveText(/^2[5-7]\./)
   await button(page, 'Play').click()
   await expect.poll(level('Mix'), { timeout: 20_000 }).toBeGreaterThan(0.1)
   expect(await level('Picked')()).toBe(0)
