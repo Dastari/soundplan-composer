@@ -3,7 +3,7 @@ import { ContextMenu } from 'glass-ux/context-menu'
 import { EmptyState } from 'glass-ux/empty-state'
 import { Select } from 'glass-ux/select'
 import { toast } from 'glass-ux/toast'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { engine, useTransport } from '~/audio/engine'
 import { readFx, showFx } from '~/model/fx-codes'
 import {
@@ -676,11 +676,12 @@ export function Tracker() {
 }
 
 /** A canvas that also redraws when its scroller moves. */
+/** A canvas pinned to a scroller's window. It draws again whenever the scroller moves. */
 export function ScrollCanvas({ draw, live, scroller }: { draw: Draw; live: boolean; scroller: React.RefObject<HTMLElement | null> }) {
   const [, tick] = useState(0)
-  useLayoutEffect(() => {
-    const box = scroller.current
-    if (!box) return
+  // Not a layout effect: the scroller is an ancestor, and its ref is still empty when those run in here.
+  useEffect(() => {
+    const box = scroller.current!
     let queued = 0
     const moved = () => {
       queued ||= requestAnimationFrame(() => {
@@ -689,6 +690,8 @@ export function ScrollCanvas({ draw, live, scroller }: { draw: Draw; live: boole
       })
     }
     box.addEventListener('scroll', moved, { passive: true })
+    // The panel may have scrolled itself into place before this ran.
+    moved()
     return () => {
       box.removeEventListener('scroll', moved)
       cancelAnimationFrame(queued)
