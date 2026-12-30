@@ -56,6 +56,7 @@ export function Arrange() {
   const timing = timingOf(song)
   const scroller = useRef<HTMLDivElement>(null)
   const heads = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState<Height>('m')
   const [moving, setMoving] = useState<{ channel: number; from: number; steps: number; copy: boolean; name: string } | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
@@ -76,7 +77,7 @@ export function Arrange() {
   const rowHeight = Math.round(rem * HEIGHTS[height])
   const perStep = (zoom * (rem / 16)) / song.stepsPerBeat
   const width = Math.round(timing.lengthSteps * perStep + rem * 6)
-  const full = top + rows.length * rowHeight + rem * 2.5
+  const full = top + rows.length * rowHeight + Math.round(rem * 2.5)
 
   const x = (step: number) => step * perStep - (scroller.current?.scrollLeft ?? 0)
   const rowTop = (i: number) => top + i * rowHeight - (scroller.current?.scrollTop ?? 0)
@@ -110,6 +111,48 @@ export function Arrange() {
     box.addEventListener('wheel', wheel, { passive: false })
     return () => box.removeEventListener('wheel', wheel)
   })
+  // Classic scrollbars take up room. Container units include that gutter in some browsers,
+  // pushing the sticky canvas off the top at the bottom of the score. Both panes need the
+  // same visible height and scroll range, even when zoom changes the horizontal scrollbar.
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const list = heads.current
+    const view = viewport.current
+    if (!box || !list || !view) return
+    let mirrored = 0
+    const follow = () => {
+      list.scrollTop = box.scrollTop
+      mirrored = list.scrollTop
+    }
+    const fitView = () => {
+      view.style.width = box.clientWidth + 'px'
+      view.style.height = box.clientHeight + 'px'
+      list.style.marginBottom = box.offsetHeight - box.clientHeight + 'px'
+      follow()
+    }
+    const move = () => {
+      // A touch swipe or keyboard focus may scroll the list itself.
+      if (list.scrollTop !== mirrored) box.scrollTop = list.scrollTop
+    }
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      event.preventDefault()
+      const scale = event.deltaMode === 1 ? line : event.deltaMode === 2 ? box.clientHeight : 1
+      box.scrollBy(event.deltaX * scale, event.deltaY * scale)
+    }
+    const resize = new ResizeObserver(fitView)
+    resize.observe(box)
+    fitView()
+    box.addEventListener('scroll', follow)
+    list.addEventListener('scroll', move)
+    list.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      resize.disconnect()
+      box.removeEventListener('scroll', follow)
+      list.removeEventListener('scroll', move)
+      list.removeEventListener('wheel', wheel)
+    }
+  }, [full, width, line])
   const { id } = useStudio()
   useLayoutEffect(fit, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -645,9 +688,7 @@ export function Arrange() {
             <div
               className="arrange-heads"
               ref={heads}
-              onWheel={(e) => {
-                if (scroller.current && !e.ctrlKey) scroller.current.scrollTop += e.deltaY
-              }}
+              style={{ overflowY: 'auto', scrollbarWidth: 'none', overscrollBehavior: 'contain' }}
             >
               <div style={{ height: full - top }}>
                 {rows.map((row, i) => (
@@ -686,14 +727,11 @@ export function Arrange() {
                     setMenu(hit)
                     choose(hit)
                   }}
-                  onScroll={(e) => {
-                    if (heads.current) heads.current.scrollTop = e.currentTarget.scrollTop
-                  }}
                 />
               }
             >
-              <div style={{ width, height: full, position: 'relative' }}>
-                <div className="sticky-view">
+              <div style={{ width, height: full, minWidth: '100%', minHeight: '100%', position: 'relative' }}>
+                <div className="sticky-view" ref={viewport}>
                   <ScrollCanvas draw={draw} live={false} scroller={scroller} />
                   <Playhead {...{ scroller, perStep }} snap={snapToGrid} />
                 </div>

@@ -74,7 +74,15 @@ export function Playhead({ scroller, perStep, left = 0, snap }: {
       },
       () => {
         held.current = null
-        if (hand.moved) carry(box, hand)
+        if (hand.moved) {
+          carry(box, hand)
+          // Snapping can land the dropped beat beyond the edge, even with the pointer
+          // still inside the ruler. Reveal that beat without changing the seek target.
+          const room = box.clientWidth - left
+          const at = hand.step * perStep
+          const inset = Math.min(EDGE / 2, room / 2)
+          box.scrollLeft = clamp(box.scrollLeft, at - room + inset, at - inset)
+        }
         // A click on it is a click on the ruler.
         engine.seek(hand.moved ? hand.step : place(under(box, from), hand.free))
       },
