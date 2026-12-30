@@ -57,6 +57,7 @@ export function Arrange() {
   const scroller = useRef<HTMLDivElement>(null)
   const heads = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
+  const [available, setAvailable] = useState(Infinity)
   const [height, setHeight] = useState<Height>('m')
   const [moving, setMoving] = useState<{ channel: number; from: number; steps: number; copy: boolean; name: string } | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
@@ -75,6 +76,12 @@ export function Arrange() {
   const sectionsHeight = sectionRows * line
   const top = ruler + sectionsHeight + lanes.length * line
   const rowHeight = Math.round(rem * HEIGHTS[height])
+  // Leave room for a track. On short panels, the automation lanes (and
+  // exceptionally tall section stacks) scroll into view above the first track.
+  const pinLanes = top + rowHeight <= available
+  const pinSections = ruler + sectionsHeight + rowHeight <= available
+  const pinned = pinLanes ? top : pinSections ? ruler + sectionsHeight : ruler
+  const scrollingHeaders = top - pinned
   const perStep = (zoom * (rem / 16)) / song.stepsPerBeat
   const width = Math.round(timing.lengthSteps * perStep + rem * 6)
   const full = top + rows.length * rowHeight + Math.round(rem * 2.5)
@@ -125,6 +132,7 @@ export function Arrange() {
       mirrored = list.scrollTop
     }
     const fitView = () => {
+      setAvailable(box.clientHeight)
       view.style.width = box.clientWidth + 'px'
       view.style.height = box.clientHeight + 'px'
       list.style.marginBottom = box.offsetHeight - box.clientHeight + 'px'
@@ -152,7 +160,12 @@ export function Arrange() {
       list.removeEventListener('scroll', move)
       list.removeEventListener('wheel', wheel)
     }
-  }, [full, width, line])
+  }, [full, width, line, pinned])
+  // Enter compact mode on the tracks. Scroll up for the lanes.
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (box && box.scrollTop < scrollingHeaders) box.scrollTop = scrollingHeaders
+  }, [scrollingHeaders])
   const { id } = useStudio()
   useLayoutEffect(fit, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -161,11 +174,12 @@ export function Arrange() {
     const box = scroller.current
     if (!box) return
     const axis: Axis = { timing, x, perStep, from: box.scrollLeft / perStep, to: (box.scrollLeft + view.width) / perStep }
-    drawGrid(g, axis, top, view.height - top, t)
+    const header = Math.max(pinned, top - box.scrollTop)
+    drawGrid(g, axis, header, view.height - header, t)
     const end = x(timing.lengthSteps)
     rows.forEach((row, i) => {
       const y = rowTop(i)
-      if (y > view.height || y + rowHeight < top) return
+      if (y > view.height || y + rowHeight < header) return
       const chosen = focus === row.kind && row.index === (row.kind === 'channel' ? channel : layer)
       if (chosen) {
         g.fillStyle = t.hover
@@ -193,32 +207,43 @@ export function Arrange() {
     if (loop && loopOn) {
       g.fillStyle = t.accent
       g.globalAlpha = 0.5
-      for (const s of [loop.from, loop.to]) g.fillRect(Math.round(x(s)), top, 1, view.height)
+      for (const s of [loop.from, loop.to]) g.fillRect(Math.round(x(s)), header, 1, view.height)
       g.globalAlpha = 1
     }
     // The edit cursor.
     if (focus === 'channel' && song.channels.length) {
       const i = rows.findIndex((r) => r.kind === 'channel' && r.index === channel)
       g.fillStyle = t.text
-      g.fillRect(Math.round(x(cursor.step)), Math.max(top, rowTop(i)), 1, rowHeight - 1)
+      g.fillRect(Math.round(x(cursor.step)), Math.max(header, rowTop(i)), 1, rowHeight - 1)
     }
     if (end < view.width) {
       g.fillStyle = t.canvas
       g.globalAlpha = 0.72
-      g.fillRect(end, top, view.width, view.height)
+      g.fillRect(end, header, view.width, view.height)
       g.globalAlpha = 1
       g.fillStyle = t.lineStrong
       g.fillRect(end, 0, 1, view.height)
     }
     // Lanes above the parts.
     g.fillStyle = t.surface
-    g.fillRect(0, 0, view.width, top)
-    drawSections(g, view.width, t)
-    lanes.forEach((lane, i) => drawLane(g, lane, ruler + sectionsHeight + i * line, axis, view.width, t))
+    g.fillRect(0, 0, view.width, header)
+    if (pinSections) drawSections(g, view.width, t)
+    if (pinLanes || header > pinned) {
+      g.save()
+      if (!pinLanes) {
+        g.beginPath()
+        g.rect(0, pinned, view.width, header - pinned)
+        g.clip()
+        g.translate(0, -box.scrollTop)
+      }
+      if (!pinSections) drawSections(g, view.width, t)
+      lanes.forEach((lane, i) => drawLane(g, lane, ruler + sectionsHeight + i * line, axis, view.width, t))
+      g.restore()
+    }
     drawRuler(g, axis, 0, ruler, view.width, t, loop, loopOn)
     drawMeters(g, axis, t)
     g.fillStyle = t.lineStrong
-    g.fillRect(0, top - 1, view.width, 1)
+    g.fillRect(0, header - 1, view.width, 1)
   }
   const drawMeters = (g: CanvasRenderingContext2D, axis: Axis, t: Theme) => {
     g.font = `600 ${Math.round(rem * 0.625)}px ${t.sans}`
@@ -408,8 +433,9 @@ export function Arrange() {
     const base = { step, px }
     if (px > box.clientWidth || py > box.clientHeight) return { ...base, area: 'none' }
     if (py < ruler) return { ...base, area: 'ruler' }
-    if (py < ruler + sectionsHeight) {
-      const row = Math.floor((py - ruler) / line)
+    const y = py < pinned ? py : py + box.scrollTop
+    if (y < ruler + sectionsHeight) {
+      const row = Math.floor((y - ruler) / line)
       const i = sections.findLastIndex((s, k) => stacked[k] === row && px >= x(barStart(timing, s.entry)) - 2 && px <= x(barStart(timing, s.exit)) + 2)
       const s = sections[i]
       if (!s) return { ...base, area: 'sections' }
@@ -417,8 +443,8 @@ export function Arrange() {
       const edge = px > b - 6 ? 'exit' : px < a + 6 ? 'entry' : undefined
       return { ...base, area: 'sections', name: s.name, ...(edge ? { edge } : {}) }
     }
-    if (py < top) return { ...base, area: 'lane', id: lanes[Math.floor((py - ruler - sectionsHeight) / line)]?.id ?? 'tempo' }
-    const row = rows[Math.floor((py - top + box.scrollTop) / rowHeight)]
+    if (y < top) return { ...base, area: 'lane', id: lanes[Math.floor((y - ruler - sectionsHeight) / line)]?.id ?? 'tempo' }
+    const row = rows[Math.floor((y - top) / rowHeight)]
     if (!row) return { ...base, area: 'none' }
     if (row.kind === 'channel') {
       const found = blockAt(song, row.index, step)
@@ -610,6 +636,20 @@ export function Arrange() {
     else if (e.key === '-') take(() => setZoom(zoom / 1.3))
   }
 
+  const sectionsLabel = <span style={{ height: sectionsHeight }}>Sections</span>
+  const laneLabels = lanes.map((l) => (
+    <button
+      key={l.id}
+      type="button"
+      style={{ height: line }}
+      onClick={() => {
+        openLane('song', l.id)
+        showPanel('automation')
+      }}
+    >
+      {l.label}
+    </button>
+  ))
   const chosen = focus === 'channel' ? currentBlock() : undefined
   const words =
     focus === 'channel' && song.channels[channel]
@@ -668,29 +708,23 @@ export function Arrange() {
       ) : (
         <div className="arrange">
           <div className="arrange-side">
-            <div className="arrange-corner" style={{ height: top }}>
+            <div className="arrange-corner" style={{ height: pinned }}>
               <span style={{ height: ruler }}>Bars</span>
-              <span style={{ height: sectionsHeight }}>Sections</span>
-              {lanes.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  style={{ height: line }}
-                  onClick={() => {
-                    openLane('song', l.id)
-                    showPanel('automation')
-                  }}
-                >
-                  {l.label}
-                </button>
-              ))}
+              {pinSections && sectionsLabel}
+              {pinLanes && laneLabels}
             </div>
             <div
               className="arrange-heads"
               ref={heads}
               style={{ overflowY: 'auto', scrollbarWidth: 'none', overscrollBehavior: 'contain' }}
             >
-              <div style={{ height: full - top }}>
+              <div style={{ height: full - pinned }}>
+                {scrollingHeaders > 0 && (
+                  <div className="arrange-corner" style={{ height: scrollingHeaders }}>
+                    {!pinSections && sectionsLabel}
+                    {laneLabels}
+                  </div>
+                )}
                 {rows.map((row, i) => (
                   <Head
                     key={row.kind + row.index}
@@ -699,7 +733,7 @@ export function Arrange() {
                     dropAfter={row.kind === 'channel' && dropAt === song.channels.length && row.index === song.channels.length - 1}
                     onMove={(e, end) => {
                       const rect = heads.current!.getBoundingClientRect()
-                      const to = clamp(Math.round((e.clientY - rect.top + heads.current!.scrollTop) / rowHeight), 0, song.channels.length)
+                      const to = clamp(Math.round((e.clientY - rect.top + heads.current!.scrollTop - scrollingHeaders) / rowHeight), 0, song.channels.length)
                       setDropAt(end ? null : to)
                       if (end) moveChannel(row.index, to > row.index ? to - 1 : to)
                     }}
