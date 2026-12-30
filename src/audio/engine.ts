@@ -51,6 +51,8 @@ interface Span {
   pass: number
 }
 const LOOKAHEAD = 0.28
+// More headroom for dense sampled parts. Editing still uses the short window on sparse scores.
+const BUSY_LOOKAHEAD = 0.5
 const HIDDEN_LOOKAHEAD = 2.6 // A hidden tab only gets a timer once a second.
 const START_WINDOW = 5
 const LOOP = '__loop'
@@ -371,7 +373,10 @@ class Engine {
       const beat = song.secondsAt(step + song.beatAt(step)) - seconds
       const beats = Math.max(1, Math.round(barStart(song, barAt(song, step) + 1) - barStart(song, barAt(song, step))) / song.beatAt(step))
       const lead = studio().armed && studio().countIn ? beats * beat : 0
-      const at = context.currentTime + 0.06 + lead
+      // Start on a render quantum just as an offline render does. This keeps pitch
+      // envelopes and nonlinear inserts aligned when the audio clock is already running.
+      const quantum = 128 / context.sampleRate
+      const at = Math.ceil((context.currentTime + 0.06 + lead) / quantum) * quantum
       for (let i = 0; i < beats && lead; i++) this.click(at - lead + i * beat, i === 0)
       this.startStep = this.paused?.at === from ? this.paused.start : step
       this.paused = undefined
@@ -653,7 +658,9 @@ class Engine {
     const now = context.currentTime
     if (now > this.endsAt + this.latency) return this.finish()
     if (this.cursor < now - 0.1) this.cursor = now // Do not replay what a stalled tab missed.
-    const horizon = now + (document.hidden ? HIDDEN_LOOKAHEAD : LOOKAHEAD)
+    const { notes, lengthSeconds } = this.compiled!
+    const ahead = notes.length > 12 * lengthSeconds ? BUSY_LOOKAHEAD : LOOKAHEAD
+    const horizon = now + (document.hidden ? HIDDEN_LOOKAHEAD : ahead)
     while (this.cursor < horizon) {
       const song = this.compiled!
       const span = this.spans.at(-1)!

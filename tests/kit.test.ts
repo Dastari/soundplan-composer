@@ -92,6 +92,26 @@ describe('drums', () => {
       expect(range!.frames / range!.rate, file).toBeCloseTo(secondsOf(file)!, 3)
     }
   })
+  it('maps all retired hits once, preserving custom gains, offsets and any audio carried by a project', () => {
+    const aliases: Record<string, { file: string; gain: number }> = JSON.parse(readFileSync('public/bank/aliases.json', 'utf8'))
+    expect(Object.keys(aliases)).toHaveLength(23)
+    for (const [file, target] of Object.entries(aliases)) {
+      const pad = { file, root: 36, min: 0, gain: 0.65, offset: 0.012 }
+      const zones = [{ ...pad }]
+      const instruments = { custom: { attack: 0, release: 1, zones } }
+      addAsset({ file, name: file, blob: new Blob(), seconds: 1, peaks: new Uint8Array(), added: 1 })
+      try {
+        restoreKitFiles(instruments)
+        expect(zones[0]).toEqual(pad)
+      } finally {
+        forgetAsset(file)
+      }
+      restoreKitFiles(instruments)
+      restoreKitFiles(instruments)
+      expect(zones[0]).toEqual({ ...pad, file: target.file, gain: pad.gain * target.gain })
+      expect(secondsOf(target.file)).toBeGreaterThan(0)
+    }
+  })
   it('restores copied kit pads by take, leaving carried audio and other kits alone', () => {
     const file = 'kit-snare-86-af4b83.mp3'
     const pad = { file, root: 41, min: 0.86, offset: 0.023 }

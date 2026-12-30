@@ -19,6 +19,7 @@ import { printedOn, useKeyLabels } from '~/studio/keys'
 import { noteDown, noteUp, struck, useLive } from '~/studio/live'
 import { importAudio } from '~/studio/session'
 import { edit, editSong, gesture, selectChannel, setStudio, studio, useSong, useStudio } from '~/studio/store'
+import { ampChannel } from '~/ui/amp'
 import { Num, PanelBar } from '~/ui/bits'
 import { useFrame } from '~/ui/canvas'
 import { partVar } from '~/ui/theme'
@@ -273,6 +274,7 @@ function PadSettings({ kit, channel, index }: { kit: PadNames; channel: SongChan
           onValueChange={(v) => useLive.setState({ bank: v === 'b' ? 1 : 0, pad: BANKS[v === 'b' ? 1 : 0]![0]! })}
         />
         <Select {...{ size: 'sm', width: 'full', options, value }} aria-label="Pad sound" placeholder="Own audio" onValueChange={(v) => v && pick(v)} />
+        <Button size="sm" variant="ghost" tooltip="Play this pad through an amp on a separate channel" aria-label="Amp this pad on a new channel" onClick={() => ampChannel(padName(kit, midi), zones, sound, true)}>Amp</Button>
         <Button {...{ size: 'sm', variant: 'ghost', icon: <IconUpload />, tooltip: 'Use an audio file' }} aria-label="Use an audio file for this pad" onClick={() => void load()} />
         <Button
           {...{ size: 'sm', variant: 'ghost', icon: <IconRotateCcw />, tooltip: 'Put the pad back' }}

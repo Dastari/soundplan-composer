@@ -6,7 +6,7 @@ import { deleteBars, insertBars, resizeSong } from '~/model/bars'
 import { kitOf } from '~/model/kit'
 import {
   barAt, barStart, blockAt, blocksOf, channelLabel, clamp, ensureBlock, firstFrom, freshPattern, joinBlocks, makeUnique,
-  mapNotes, midiName, packNote, placeBlock, placedNotes, pruneUnused, putNote, SCALES, splitBlock, timingOf, usesOf, type Placed,
+  mapNotes, midiName, replaceSound, packNote, placeBlock, placedNotes, pruneUnused, putNote, SCALES, splitBlock, timingOf, usesOf, type Placed,
 } from '~/model/song'
 import { castDraft, editRows, editSong, setStudio, studio, type Range } from './store'
 
@@ -285,6 +285,11 @@ function fixDucks(song: Parameters<Parameters<typeof editSong>[1]>[0], change: (
     else bus.duckBy = next
   }
 }
+export const changeSample = (name: string, index = studio().channel) =>
+  editSong('Change instrument', (song) => replaceSound(song, index, { sample: name }))
+export const changeSynth = (patch: SongChannel['patch'], index = studio().channel) =>
+  editSong('Change synth', (song) => replaceSound(song, index, { patch }))
+
 export const editChannel = (label: string, change: (channel: import('~/model/song').ChannelDraft) => void, key?: string, index = studio().channel) =>
   editSong(
     label,

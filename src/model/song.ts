@@ -258,6 +258,8 @@ export const soundName = (name: string) => {
 }
 /** What the studio adds to a channel: a name and a colour. They stay out of the scores it writes. */
 export interface Look {
+  /** Disabled drive stages and their lanes stay in the project, outside the playable song. */
+  parkedDrive?: import('./strip').ParkedDrive[]
   label?: string
   /** Place in the part colours. */
   hue?: number
@@ -270,13 +272,13 @@ export const hueOf = (song: SongSource, index: number) => lookOf(song.channels[i
 /** The score as Soundplan defines it. */
 export const plainSong = (song: SongSource): SongSource => {
   if (!looksOf(song)) return song
-  const plain = ({ label: _, hue: __, ...channel }: SongChannel & Look): SongChannel => channel
+  const plain = ({ label: _, hue: __, parkedDrive: ___, ...channel }: SongChannel & Look): SongChannel => channel
   return { ...song, channels: song.channels.map(plain) }
 }
 export function looksOf(song: SongSource): (Look | null)[] | undefined {
   const looks = song.channels.map((c) => {
-    const { label, hue } = lookOf(c)
-    return label || hue !== undefined ? { ...(label ? { label } : {}), ...(hue === undefined ? {} : { hue }) } : null
+    const { label, hue, parkedDrive } = lookOf(c)
+    return label || hue !== undefined || parkedDrive ? { ...(label ? { label } : {}), ...(hue === undefined ? {} : { hue }), ...(parkedDrive ? { parkedDrive } : {}) } : null
   })
   return looks.some(Boolean) ? looks : undefined
 }
@@ -608,3 +610,48 @@ export function keyIn(song: Pick<SongSource, 'keys' | 'markers'>, bar: number): 
   return song.markers && { tonic: song.markers.tonic, minor: song.markers.minor }
 }
 export const keyName = ({ tonic, minor }: Key) => `${pitchClass(tonic)} ${minor ? 'minor' : 'major'}`
+
+/** An explicit choice of another sampled instrument replaces the whole part. Notes can
+ * name their own articulations, and patterns shared by other parts must stay intact. */
+export function replaceSound(song: SongDraft, index: number, sound: { sample: string; copy?: boolean } | { patch: SongChannel['patch'] }) {
+  const channel = song.channels[index]
+  if (!channel) return
+  const previous = channel.sample
+  if ('sample' in sound) {
+    if (previous === sound.sample) return
+    channel.sample = sound.sample
+  } else {
+    delete channel.sample
+    if (channel.patch !== sound.patch) delete channel.instrument
+    channel.patch = sound.patch
+  }
+  // A cloned instrument still uses alternate articulations. A new instrument takes
+  // every note. Synth voices cannot compile sample envelopes or take numbers.
+  const remove = 'sample' in sound ? ['sample'] as const :
+    ['sample', 'take', 'pitchCurve', 'gainCurve', 'damping', 'releaseMs', 'grace', 'legatoMs', 'vibratoCents', 'vibratoDelay'] as const
+  const affected = (fx: RowEffects | undefined) => fx && ('copy' in sound && sound.copy
+    ? fx.sample === previous && previous !== undefined
+    : remove.some((key) => fx[key] !== undefined))
+  const key = (ref: SongChannel['patterns'][number]) => typeof ref === 'string' ? ref : ref.name
+  const other = new Set(song.channels.flatMap((c, i) => i === index ? [] : c.patterns.map(key)))
+  const copies = new Map<string, string>()
+  for (const [order, ref] of channel.patterns.entries()) {
+    const original = key(ref)
+    const copy = copies.get(original)
+    if (copy) {
+      channel.patterns[order] = typeof ref === 'string' ? copy : { ...ref, name: copy }
+      continue
+    }
+    if (!song.patterns[original]?.notes.some((n) => affected(n[4]))) continue
+    const target = other.has(original) ? makeUnique(song, index, order)! : original
+    if (original !== target) copies.set(original, target)
+    for (const n of song.patterns[target]!.notes) {
+      if (!affected(n[4])) continue
+      // A new pattern's effect objects can still be shared with the original.
+      const fx = { ...n[4] }
+      for (const k of remove) delete fx[k]
+      if (Object.keys(fx).length) n[4] = fx
+      else n.splice(4)
+    }
+  }
+}

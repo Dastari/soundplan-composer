@@ -295,3 +295,11 @@ test('the desk can be worked while a song with placed notes plays', async ({ stu
   await expect.poll(() => seconds(page), { timeout: 20_000 }).not.toBe(at)
   await expect(button(page, 'Pause')).toBeVisible()
 })
+
+test('a direct Foundry 29 link opens the editable score over a remembered legacy demo', async ({ studio: page }) => {
+  await page.evaluate(() => localStorage.setItem('soundplan-composer.last', 'demo:soundplan-06-theme-finale-v02b'))
+  await page.goto('./?demo=finale-29')
+  await expect(page.locator('.arrange-name')).toHaveCount(14)
+  await expect(page.locator('.browser-row[data-selected]')).toContainText('Foundry 29')
+  await expect(page.locator('.transport-source').getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})

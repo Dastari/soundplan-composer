@@ -33,7 +33,8 @@ export const chokes = (midi: number) => HATS.includes(midi)
 export function kitOf(doc: Pick<Doc, 'instruments' | 'kits'>, sample: string | undefined): PadNames | null {
   if (!sample) return null
   const own = doc.kits?.[sample]
-  if (own && doc.instruments[sample]) return own
+  if (own && (doc.instruments[sample] || bankInstruments[sample])) return own
+  if (sample === 'Foundry Kit' && !doc.instruments[sample]) return GENERAL_MIDI
   return sample === DRUM_KIT && !doc.instruments[sample] ? GENERAL_MIDI : null
 }
 export const padName = (kit: PadNames, midi: number) => kit[midi] ?? midiName(midi)

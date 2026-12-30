@@ -10,12 +10,13 @@ import type { InstrumentMap, SongChannel, Zone } from 'soundplan'
 import { detectPitch, pitchInName, smoothLoop } from '~/audio/analyse'
 import { engine } from '~/audio/engine'
 import { assetOf, bankInstruments } from '~/model/files'
-import { clamp, midiName, round, slug, soundName } from '~/model/song'
+import { clamp, midiName, replaceSound, round, slug, soundName } from '~/model/song'
 import { pickFiles } from '~/studio/actions'
-import { addChannel, editChannel } from '~/studio/commands'
+import { addChannel, changeSample } from '~/studio/commands'
 import { IconCopy, IconFileAudio, IconPlay, IconTrash, IconUpload } from '~/studio/icons'
 import { importAudio } from '~/studio/session'
 import { edit, studio, useStudio } from '~/studio/store'
+import { Amp, ampChannel, hearZone } from '~/ui/amp'
 import { Num, Prop, PropNum, PropSwitch, PropText } from '~/ui/bits'
 import { Canvas, drag } from '~/ui/canvas'
 import { showPan } from '~/ui/dial'
@@ -72,13 +73,13 @@ export function SamplerEditor({ channel }: { channel: SongChannel }) {
   const [picked, setPicked] = useState(() => zones.reduce((best, z, i) => (Math.abs(z.root - 60) < Math.abs(zones[best]!.root - 60) ? i : best), 0))
   const at = clamp(picked, 0, Math.max(0, zones.length - 1))
   const zone = zones[at]
+  const index = useStudio((s) => s.channel)
   const change = (label: string, recipe: (i: Draft<Instrument>) => void, key?: string) => edit(label, (doc) => recipe(doc.instruments[name]!), key && `inst-${name}-${key}`)
   const copy = () => {
     const next = freeName(name + '-edit', known())
     edit('Copy instrument', (doc) => {
       doc.instruments[next] = structuredClone({ ...source!, attack: entry!.attack, release: entry!.release, ...(entry!.oneShot ? { oneShot: true } : {}), ...(entry!.ring ? { ring: true } : {}) }) as Draft<Instrument>
-      const c = doc.song.channels[studio().channel]
-      if (c) c.sample = next
+      replaceSound(doc.song, studio().channel, { sample: next, copy: true })
     })
   }
   const rename = (to: string) => {
@@ -100,7 +101,7 @@ export function SamplerEditor({ channel }: { channel: SongChannel }) {
   const add = async () => void instrumentFrom(await pickFiles('audio/*'), name)
   if (!source)
     return (
-      <EmptyState icon={<IconFileAudio />} action={<Button size="sm" onClick={() => editChannel('Change sound', (c) => void (c.sample = 'grand'))}>Use the grand piano</Button>}>
+      <EmptyState icon={<IconFileAudio />} action={<Button size="sm" onClick={() => changeSample('grand')}>Use the grand piano</Button>}>
         {`This project has no instrument named ${name}.`}
       </EmptyState>
     )
@@ -124,10 +125,11 @@ export function SamplerEditor({ channel }: { channel: SongChannel }) {
           )
         }
       >
+        {zone && <Amp index={index} zone={zone} isolate={() => ampChannel(name + '-' + midiName(zone.root), [zone], entry)} />}
         <ZoneMap zones={zones} picked={at} onPick={(i, play) => {
             setPicked(i)
             const z = zones[i]!
-            if (play) void engine.tap(channel, z.root, clamp(z.min + 0.05, 0.1, 1), 0.9)
+            if (play) void hearZone(channel, z)
           }}
         />
         {zones.length > 0 && (
@@ -247,7 +249,7 @@ function ZoneEditor({ zone, channel, rings, edit: change, onRemove }: { zone: Zo
       title={`${midiName(zone.root)}, ${assetOf(zone.file)?.name ?? zone.file}`}
       end={
         <span className="bar-buttons">
-          <Button {...{ size: 'sm', variant: 'ghost', icon: <IconPlay />, tooltip: 'Hear it' }} aria-label="Hear this sample" onClick={() => void engine.tap(channel, zone.root, clamp(zone.min + 0.05, 0.1, 1), 1.2)} />
+          <Button {...{ size: 'sm', variant: 'ghost', icon: <IconPlay />, tooltip: 'Hear it' }} aria-label="Hear this sample" onClick={() => void hearZone(channel, zone)} />
           {onRemove && <Button {...{ size: 'sm', variant: 'ghost', icon: <IconTrash />, tooltip: 'Remove from the instrument' }} aria-label="Remove from the instrument" onClick={onRemove} />}
         </span>
       }

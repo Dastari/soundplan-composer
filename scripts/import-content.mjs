@@ -2,17 +2,17 @@
 //
 //   node scripts/import-content.mjs --soundplan=<checkout> --sidereal=<checkout> --orchard=<checkout>
 //
-// Writes public/bank (every bundled instrument sample, and the drum kit from drum-kit.mjs) and public/demos (songs, Opus clips, waveform
+// Writes public/bank (Soundplan shared instruments) and public/demos (songs, Opus clips, waveform
 // peaks and a rights ledger). Needs ffmpeg with libopus. Sidereal recordings come from its local LFS store.
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { compileSong } from 'soundplan'
-import { addDrumKit } from './drum-kit.mjs'
+import './shared-bank.mjs'
 
 const run = promisify(execFile)
 const arg = (name) => {
@@ -28,24 +28,17 @@ const GUARD = 5760 // 120 ms of real audio around each cut, skipped at playback,
 const PEAKS_PER_SECOND = 40
 
 const root = resolve(import.meta.dirname, '..')
-const bankDir = join(root, 'public/bank')
 const demoDir = join(root, 'public/demos')
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 
-// The editable performance lives in this repository. Only the legacy mix
-// comes from Soundplan's examples. Keep the local project and its takes
-// when refreshing the generated scores, bank and clips.
+// Instrument takes, including Foundry and Station, come from Soundplan.
 const finale = 'soundplan-finale-foundry-29'
 const project = await json(join(demoDir, finale + '.json'))
-const takes = new Set(Object.keys(project.peaks))
-const audioLedger = (await json(join(demoDir, 'ledger.json'))).filter((e) => takes.has(e.file))
-if (audioLedger.length !== takes.size) throw Error('Missing Finale sample credits')
-await rm(bankDir, { recursive: true, force: true })
-await mkdir(bankDir, { recursive: true })
+const audioLedger = []
 for (const file of await readdir(demoDir))
   if (file.endsWith('.json') && file !== finale + '.json' && file !== 'ledger.json' && file !== 'index.json') await rm(join(demoDir, file))
 for (const file of await readdir(join(demoDir, 'audio')))
-  if (!takes.has(file)) await rm(join(demoDir, 'audio', file))
+  await rm(join(demoDir, 'audio', file))
 
 const sha = (data) => createHash('sha256').update(data).digest('hex')
 async function pool(items, work) {
@@ -56,76 +49,6 @@ async function pool(items, work) {
     }),
   )
 }
-
-// ---- Instruments ---------------------------------------------------------------------------------
-
-const instruments = await json(join(soundplan, 'bank/instruments.json'))
-const performance = await json(join(soundplan, 'performance/instruments.json'))
-const contacts = await json(join(soundplan, 'performance/contacts/ledger.json'))
-const orchardSamples = await json(join(orchard, 'packages/assets/music/samples.json'))
-Object.assign(instruments, performance)
-// Finger lifts for note-off contacts, spread over the guitar range as in soundplan/tools/ensemble.mjs.
-instruments.stringLift = {
-  attack: 0,
-  release: 0,
-  oneShot: true,
-  zones: [40, 48, 56, 64, 72, 80].flatMap((r) => contacts.files.map(({ file }) => ({ file, root: r, min: 0 }))),
-}
-// Alternate bow contacts from the two recorded dynamics, as in soundplan/tools/performance.mjs.
-for (const [name, source] of [
-  ['bowSection', 'violins'],
-  ['bowLow', 'cellos'],
-])
-  instruments[name] = {
-    ...instruments[source],
-    zones: instruments[source].zones.map((z) => ({ ...z, min: 0, attack: z.min === 0 ? 0.027 : 0.011, release: 0.35 })),
-  }
-instruments.knell = { attack: 0.002, release: 1.65, zones: [{ file: 'knell_63.mp3', root: 63, min: 0 }] }
-
-const ledger = []
-const wanted = new Set(Object.values(instruments).flatMap((i) => (i.zones ?? []).map((z) => z.file)))
-const coreLedger = new Map((await json(join(soundplan, 'bank/ledger.json'))).map((x) => [x.file, x]))
-for (const file of wanted) {
-  const places = [
-    [join(soundplan, 'bank', file), () => ({ collection: 'core', ...coreLedger.get(file) })],
-    [
-      join(soundplan, 'performance', file),
-      () => ({ collection: 'performance', file, author: 'OpenAI Sound', licence: 'Generated project output, no separate licence' }),
-    ],
-    [
-      join(soundplan, 'performance/contacts', file),
-      () => ({ collection: 'contacts', file, author: 'OpenAI Sound', licence: 'Generated project output, no separate licence' }),
-    ],
-    [
-      join(orchard, 'packages/assets/music', file),
-      () => ({ collection: 'orchard', ...orchardSamples.find((x) => x.file === file) }),
-    ],
-  ]
-  const place = places.find(([path]) => existsSync(path))
-  if (!place) throw Error('Missing sample ' + file)
-  const data = await readFile(place[0])
-  const entry = { ...place[1](), bytes: data.length, sha256: sha(data) }
-  if (!entry.licence) throw Error('No licence recorded for ' + file)
-  ledger.push(entry)
-  await writeFile(join(bankDir, file), data)
-}
-// Alternates of the core recordings that no zone selects. They stay available to custom instruments.
-for (const file of await readdir(join(soundplan, 'bank'))) {
-  if (!/\.(mp3|flac|opus|wav)$/.test(file) || wanted.has(file)) continue
-  const data = await readFile(join(soundplan, 'bank', file))
-  ledger.push({ collection: 'core', ...coreLedger.get(file), file, bytes: data.length, sha256: sha(data), unmapped: true })
-  await copyFile(join(soundplan, 'bank', file), join(bankDir, file))
-}
-// The studio warns about notes that outlast their sample without decoding the whole bank.
-await pool([...ledger], async (entry) => {
-  const path = join(bankDir, entry.file)
-  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path])
-  entry.seconds = Math.round(Number(stdout) * 1000) / 1000
-})
-await writeFile(join(bankDir, 'instruments.json'), JSON.stringify(instruments))
-await writeFile(join(bankDir, 'ledger.json'), JSON.stringify(ledger, null, 1) + '\n')
-await addDrumKit(bankDir)
-console.log('bank', Object.keys(instruments).length, 'instruments', ledger.length, 'files')
 
 // ---- Audio clips ---------------------------------------------------------------------------------
 
@@ -299,15 +222,10 @@ for (const [id, title, group] of [
   const recording = music(row('25-station-synth-v01').score)
   relink(recording, '25-station-synth')
   track.song.recording = recording.recording
-  for (const [name, def] of Object.entries(track.instruments))
-    def.zones.forEach((z, i) => {
-      z.file = adopt(lfs(z.file), `25-station-synth-note-${slug(name)}-${i + 1}`, 'sidereal_spacetime/music/' + z.file)
-    })
-  const own = Object.fromEntries(Object.entries(track.instruments).map(([k, v]) => ['station-' + k, v]))
   for (const c of track.song.channels) c.sample = 'station-' + c.sample
   demo({
-    ...{ id: 'sidereal-25-station-synth', title: 'Station synth, own bank', group: 'Stations and flight' },
-    ...{ source: 'Sidereal', song: track.song, instruments: own },
+    ...{ id: 'sidereal-25-station-synth', title: 'Station synth, sampled notes', group: 'Stations and flight' },
+    ...{ source: 'Sidereal', song: track.song },
   })
 }
 

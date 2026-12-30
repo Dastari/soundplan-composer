@@ -1,6 +1,6 @@
 {
   "name": "soundplan-composer",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,6 +10,10 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "bank": "node scripts/shared-bank.mjs",
+    "pretest": "pnpm bank",
+    "prebuild": "pnpm bank",
+    "predev": "pnpm bank",
     "dev": "vite dev",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
@@ -27,7 +31,7 @@
     "immer": "^11.2.26",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "soundplan": "https://github.com/Dastari/soundplan/releases/download/v0.20.0/soundplan-0.20.0.tgz",
+    "soundplan": "https://github.com/Dastari/soundplan/releases/download/v0.21.0/soundplan-0.21.0.tgz",
     "vexflow": "5.12.0",
     "wasm-media-encoders": "0.7.0",
     "zustand": "^5.1.1"

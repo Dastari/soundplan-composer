@@ -5,7 +5,7 @@ import { useMemo, useRef, type CSSProperties } from 'react'
 import { bankInstruments } from '~/model/files'
 import { channelLabel, clamp, soundName, hueOf } from '~/model/song'
 import { PATCH_NAMES, soundGroups } from '~/model/sounds'
-import { addChannel, editChannel } from '~/studio/commands'
+import { addChannel, changeSample, changeSynth, editChannel } from '~/studio/commands'
 import { IconMusic, IconRotateCcw, IconUpload } from '~/studio/icons'
 import { midiOfKey, playKey } from '~/studio/keys'
 import { noteDown, noteUp, useLive } from '~/studio/live'
@@ -37,15 +37,8 @@ export function InstrumentPanel() {
     )
   const pick = (value: string | null) => {
     if (!value) return
-    editChannel('Change sound', (c) => {
-      if (value.startsWith('synth:')) {
-        delete c.sample
-        const patch = value.slice(6) as typeof c.patch
-        // Another patch has other groups, so the old changes would land on the wrong parts.
-        if (patch !== c.patch) delete c.instrument
-        c.patch = patch
-      } else c.sample = value
-    })
+    if (!value.startsWith('synth:')) return changeSample(value)
+    changeSynth(value.slice(6) as typeof channel.patch)
   }
   return (
     <div

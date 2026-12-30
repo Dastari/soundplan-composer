@@ -13,6 +13,7 @@ import { editSong, selectChannel, selectLayer, useSong, useStudio } from '~/stud
 import { showPanel } from '~/studio/ui-state'
 import { Num, PanelBar, Prop, PropNum } from '~/ui/bits'
 import { Canvas, useFrame, type Draw } from '~/ui/canvas'
+import { Amp } from '~/ui/amp'
 import { Chain } from '~/ui/chain'
 import { DialValue, Fader, Knob, levelCurve, showLevel, showPan, showPercent } from '~/ui/dial'
 import { LevelBar } from '~/ui/meter'
@@ -90,6 +91,7 @@ function ChannelStrip({ channel, index, playing }: { channel: SongChannel; index
       onSelect={() => selectChannel(index)}
       inserts={
         <>
+          {channel.sample && <Amp index={index} />}
           <Chain
             {...{ owner: name, inserts: channel.inserts, drawn }}
             edit={(label, recipe, key) => change(label, (c) => recipe(c as StripDraft), key)}

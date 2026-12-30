@@ -2,7 +2,7 @@
 //
 //   node scripts/drum-kit.mjs [--cache=<directory>]
 //
-// Adds kit-*.mp3 to public/bank with their ledger entries. import-content.mjs runs it after the bank.
+// Rebuild kit source files for review away from the shared playback bank.
 // Needs ffmpeg with LAME.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -220,5 +220,9 @@ export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMI
 
 if (process.argv[1] === import.meta.filename) {
   const cache = process.argv.find((a) => a.startsWith('--cache='))?.slice(8)
-  await addDrumKit(resolve(import.meta.dirname, '../public/bank'), ...(cache ? [resolve(cache)] : []))
+  const review = await mkdtemp(join(tmpdir(), 'kit-review-'))
+  await writeFile(join(review, 'instruments.json'), '{}')
+  await writeFile(join(review, 'ledger.json'), '[]')
+  await addDrumKit(review, ...(cache ? [resolve(cache)] : []))
+  console.log('Review the kit in', review)
 }

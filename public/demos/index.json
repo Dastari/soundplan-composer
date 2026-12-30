@@ -443,7 +443,7 @@
  },
  {
   "id": "sidereal-25-station-synth",
-  "title": "Station synth, own bank",
+  "title": "Station synth, sampled notes",
   "group": "Stations and flight",
   "source": "Sidereal",
   "bpm": 80,

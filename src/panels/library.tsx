@@ -9,8 +9,9 @@ import { engine, useTransport } from '~/audio/engine'
 import { assetList, bankInstruments, secondsOf, useAssetVersion, type DemoInfo } from '~/model/files'
 import { soundName } from '~/model/song'
 import { PATCH_NAMES, soundGroups } from '~/model/sounds'
-import { addChannel, addClip, editChannel } from '~/studio/commands'
-import { IconFileAudio, IconFilePlus, IconMusic, IconPlay, IconPlus, IconStop, IconTrash, IconUpload } from '~/studio/icons'
+import { ampChannel } from '~/ui/amp'
+import { addChannel, addClip, changeSample, changeSynth } from '~/studio/commands'
+import { IconWaves, IconFileAudio, IconFilePlus, IconMusic, IconPlay, IconPlus, IconStop, IconTrash, IconUpload } from '~/studio/icons'
 import { openDemo, openProject, removeAsset, removeProject, useSession } from '~/studio/session'
 import { useStudio } from '~/studio/store'
 import { importFiles } from '~/studio/transfer'
@@ -103,7 +104,7 @@ function Demos({ query }: { query: string }) {
           key={d.id}
           title={d.title}
           label={`${d.title}, ${d.source}, ${Math.round(d.bpm)} BPM, ${length(d.seconds)}`}
-          meta={`${d.layers && !d.notes ? 'audio ' : ''}${length(d.seconds)}`}
+          meta={d.id === 'soundplan-finale-foundry-29' ? 'Foundry 29' : `${d.layers && !d.notes ? 'audio ' : ''}${length(d.seconds)}`}
           selected={origin === d.id}
           onOpen={() => void openDemo(d.id)}
         />
@@ -173,7 +174,7 @@ function Sounds({ query }: { query: string }) {
                   meta={engine.instrument(n)?.zones?.length ?? bankInstruments[bankInstruments[n]?.alias ?? n]?.zones?.length}
                   selected={channel?.sample === n}
                   onOpen={() => {
-                    if (channel) editChannel('Change sound', (c) => void (c.sample = n))
+                    if (channel) changeSample(n)
                     else addChannel({ sample: n })
                     hear({ sample: n, patch: 'strings' }, middle(n))
                   }}
@@ -191,11 +192,7 @@ function Sounds({ query }: { query: string }) {
             title={soundName(p)}
             selected={!!channel && !channel.sample && channel.patch === p}
             onOpen={() => {
-              if (channel)
-                editChannel('Change sound', (c) => {
-                  delete c.sample
-                  c.patch = p
-                })
+              if (channel) changeSynth(p)
               else addChannel({ patch: p })
               hear({ patch: p }, 60)
             }}
@@ -220,6 +217,7 @@ function Files({ query }: { query: string }) {
     <>
       <Button {...{ size: 'sm', variant: 'ghost', icon: playing === file ? <IconStop /> : <IconPlay />, tooltip: playing === file ? 'Stop' : 'Hear it' }} aria-label={`${playing === file ? 'Stop' : 'Hear'} ${name}`} onClick={() => play(file)} />
       <Button {...{ size: 'sm', variant: 'ghost', icon: <IconPlus />, tooltip: 'Add as a recorded layer' }} aria-label={`Add ${name} as a recorded layer`} onClick={() => addClip(file, secondsOf(file) ?? 1)} />
+      {more && <Button {...{ size: 'sm', variant: 'ghost', icon: <IconWaves />, tooltip: 'Add as an amped sample' }} aria-label={`Amp ${name} on a new channel`} onClick={() => ampChannel(name.replace(/\.[^.]+$/, ''), [{ file, root: 60, min: 0 }])} />}
       {more}
     </>
   )

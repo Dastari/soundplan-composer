@@ -1,6 +1,6 @@
 // Everything that ships must open without a complaint.
 import { createHash } from 'node:crypto'
-import { compileSong } from 'soundplan'
+import { compileSong, SampleBank } from 'soundplan'
 import { projectTakes } from '../src/model/bundle'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -53,11 +53,14 @@ it('ships the editable Finale before the mix, including its unused takes and kit
   expect(score.notes).toHaveLength(2372)
   expect(score.lengthSeconds).toBeCloseTo(130.8)
   expect(entry).toMatchObject({ channels: 14, bars: 54, layers: 0, notes: score.notes.length })
-  const credits = new Map(read<{ file: string; sha256: string }[]>('demos/ledger.json').map((r) => [r.file, r.sha256]))
-  for (const [file, text] of Object.entries(doc.peaks)) {
-    setPeaks(file, decodePeaks(text))
-    expect(createHash('sha256').update(readFileSync('public/demos/audio/' + file)).digest('hex')).toBe(credits.get(file))
-  }
-  expect(projectTakes(doc)).toEqual(new Set(Object.keys(doc.peaks)))
-  expect(projectTakes(doc).size).toBe(282)
+  expect(doc.instruments).toEqual({})
+  expect(projectTakes(doc).size).toBe(0)
+  expect(createHash('sha256').update(JSON.stringify(doc.song)).digest('hex')).toBe('4efdd7ed98d220d7395704af0e6a89c15bf98e3fc8fb7ad622db258f7f8c5d8b')
+  const defs = Object.keys(bankInstruments).filter((k) => k.startsWith('Foundry ')).sort().map((k) => bankInstruments[k]!)
+  const files = new Set(defs.flatMap((def) => def.zones!.map((z) => z.file)))
+  expect(files.size).toBe(512)
+  for (const file of new SampleBank(bankInstruments).files(score)) files.add(file)
+  expect(files.size).toBe(596)
+  const sums = [...files].sort().map((f) => [f, createHash('sha256').update(readFileSync('public/bank/' + f)).digest('hex')])
+  expect(createHash('sha256').update(JSON.stringify(sums)).digest('hex')).toBe('bb2e0baa1bf65597d64327eeadb7bb572c0fed077db07aad66cf720cdf275892')
 })

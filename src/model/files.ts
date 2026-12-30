@@ -36,6 +36,7 @@ const peaks = new Map<string, Peaks>()
 const lengths = new Map<string, number>()
 // A saved copy of the kit may name the padded MP3s that shipped through 0.2.0.
 // Identify the exact old take using the source recording in the bank ledger.
+let drumAliases: Record<string, { file: string; gain: number }> = {}
 const replacements = new Map<string, string>()
 
 async function json<T>(path: string): Promise<T> {
@@ -50,10 +51,12 @@ export const site = (path: string) => import.meta.env.BASE_URL + path
 let bank: Promise<void> | undefined
 export const loadBank = () =>
   (bank ??= (async () => {
-    const [instruments, ledger] = await Promise.all([
+    const [instruments, ledger, aliases] = await Promise.all([
       json<InstrumentMap>(site('bank/instruments.json')),
       json<{ file: string; seconds: number; previousFile?: string }[]>(site('bank/ledger.json')),
+      json<typeof drumAliases>(site('bank/aliases.json')),
     ])
+    drumAliases = aliases
     bankInstruments = instruments
     for (const { file, seconds, previousFile } of ledger) {
       if (previousFile) replacements.set(previousFile, file)
@@ -67,6 +70,12 @@ export const loadBank = () =>
 export function restoreKitFiles(instruments: InstrumentMap) {
   for (const instrument of Object.values(instruments)) {
     for (const zone of instrument.zones ?? []) {
+      const match = Object.hasOwn(drumAliases, zone.file) ? drumAliases[zone.file] : undefined
+      if (match && !assets.has(zone.file)) {
+        zone.file = match.file
+        zone.gain = (zone.gain ?? 1) * match.gain
+        continue
+      }
       const file = replacements.get(zone.file)
       if (!file || assets.has(zone.file)) continue
       zone.file = file
