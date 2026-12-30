@@ -184,8 +184,20 @@ test('Finale opens on editable notes and plays both rhythm guitars from bar 25',
   const x = await lanes.evaluate((box) => (box.clientWidth - parseFloat(getComputedStyle(document.documentElement).fontSize)) * 24.5 / 54)
   await lanes.click({ position: { x, y: 8 } })
   await expect(page.locator('.display-place')).toHaveText(/^25\./)
+  // A busy layout can block the UI thread for more than half a second.
+  // Check the actual lead time given to Web Audio, independent of wall-clock speed.
+  const lead = await page.evaluateHandle(() => {
+    const state = { max: 0 }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...args) {
+      if (this.context instanceof AudioContext) state.max = Math.max(state.max, when - this.context.currentTime)
+      start.call(this, when, ...args)
+    }
+    return state
+  })
   const began = await seconds(page)
   await button(page, 'Play').click()
+  await expect.poll(() => lead.evaluate((s) => s.max), { timeout: 20_000 }).toBeGreaterThan(0.7)
   for (const part of ['Rhythm L', 'Rhythm R', 'Bass']) {
     const meter = page.locator('.arrange').getByRole('img', { name: part + ' level', exact: true })
     await expect.poll(() => meter.evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--level'))), { timeout: 20_000 }).toBeGreaterThan(0.05)
@@ -294,4 +306,12 @@ test('the desk can be worked while a song with placed notes plays', async ({ stu
   const at = await seconds(page)
   await expect.poll(() => seconds(page), { timeout: 20_000 }).not.toBe(at)
   await expect(button(page, 'Pause')).toBeVisible()
+})
+
+test('a direct Foundry 29 link opens the editable score over a remembered legacy demo', async ({ studio: page }) => {
+  await page.evaluate(() => localStorage.setItem('soundplan-composer.last', 'demo:soundplan-06-theme-finale-v02b'))
+  await page.goto('./?demo=finale-29')
+  await expect(page.locator('.arrange-name')).toHaveCount(14)
+  await expect(page.locator('.browser-row[data-selected]')).toContainText('Foundry 29')
+  await expect(page.locator('.transport-source').getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

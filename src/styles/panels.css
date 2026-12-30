@@ -609,6 +609,21 @@
     background: none;
     color: var(--fg-subtle);
   }
+  .amp-trigger {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.2rem;
+    min-height: 1.375rem;
+    border-radius: var(--radius-control);
+    background: var(--fill-muted);
+    color: var(--fg);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .amp-trigger:hover,
+  .amp-trigger[data-popup-open] {
+    background: var(--fill-press);
+  }
   .chain-link {
     display: block;
     width: 100%;
@@ -647,7 +662,7 @@
     padding-top: 0.5rem;
     border-top: 1px solid var(--line);
   }
-  :is(.strip > header button, .chain-slot, .chain-link, .arrange-name, .arrange-corner button):focus-visible {
+  :is(.strip > header button, .chain-slot, .amp-trigger, .chain-link, .arrange-name, .arrange-corner button):focus-visible {
     outline: 2px solid var(--accent-ring);
     outline-offset: -2px;
   }

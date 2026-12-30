@@ -56,3 +56,56 @@ export function setInsert(strip: StripDraft, index: number, key: string, value: 
     if (!Object.keys(strip.automation).length) delete strip.automation
   }
 }
+
+/** Amp controls share the normal insert chains. A bypassed effect lives in project
+ * metadata so the song and the export renderer both get the same dry signal. */
+export const isDrive = (x: Insert) => ['amp', 'highGain', 'cabinet', 'saturation'].includes(x.type)
+export interface ParkedDrive {
+  at: number
+  insert: Insert
+  lanes?: Record<string, PointDraft[]>
+  parallel?: boolean
+}
+export interface AmpStrip extends StripDraft {
+  parkedDrive?: ParkedDrive[]
+  parallel?: StripDraft & { mix: number }
+}
+
+export function bypassDrive(channel: AmpStrip) {
+  if (channel.parkedDrive?.length) return
+  const parked: ParkedDrive[] = []
+  for (const strip of [channel, channel.parallel]) {
+    if (!strip?.inserts) continue
+    for (let at = strip.inserts.length - 1; at >= 0; at--) {
+      const insert = strip.inserts[at]!
+      if (!isDrive(insert)) continue
+      const lanes = Object.entries(strip.automation ?? {}).filter(([id]) => id.startsWith(at + '.'))
+      parked.unshift({ at, insert, ...(strip === channel ? {} : { parallel: true }), ...(lanes.length ? { lanes: Object.fromEntries(lanes) } : {}) })
+      removeInsert(strip, at)
+    }
+    if (strip !== channel) strip.inserts ??= []
+  }
+  if (parked.length) channel.parkedDrive = parked
+}
+export function restoreDrive(channel: AmpStrip) {
+  for (const { at, insert, lanes, parallel } of channel.parkedDrive ?? []) {
+    const strip = parallel && channel.parallel ? channel.parallel : channel
+    const length = (strip.inserts ??= []).push(insert)
+    const to = Math.min(at, length - 1)
+    moveInsert(strip, length - 1, to)
+    for (const [id, points] of Object.entries(lanes ?? {})) (strip.automation ??= {})[to + id.slice(id.indexOf('.'))] = points
+  }
+  delete channel.parkedDrive
+}
+
+export function addDrive(channel: AmpStrip, preset: 'stack' | 'distortion') {
+  restoreDrive(channel)
+  // A fully wet parallel chain replaces the main inserts in Soundplan.
+  const strip = channel.parallel?.mix === 1 ? channel.parallel : channel
+  const stages = (strip.inserts ??= [])
+  if (preset === 'distortion') {
+    stages.push({ type: 'saturation', drive: 5, tone: 5600 })
+  } else {
+    stages.push({ type: 'highGain', drive: 24, output: -9 }, { type: 'cabinet' })
+  }
+}

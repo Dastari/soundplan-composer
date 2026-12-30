@@ -1,6 +1,6 @@
 # Soundplan Composer
 
-A studio in the browser for writing [Soundplan](https://github.com/Dastari/soundplan) music. It ships with every Soundplan sample, a drum kit and 68 songs to open and take apart.
+A studio in the browser for writing [Soundplan](https://github.com/Dastari/soundplan) music. It ships with every Soundplan sample, a drum kit and songs to open and take apart.
 
 **[Open the studio](https://dastari.github.io/soundplan-composer/)**
 
@@ -8,7 +8,9 @@ A studio in the browser for writing [Soundplan](https://github.com/Dastari/sound
 
 ## Run it
 
-You need Node 22.12 or later and pnpm.
+You need Node 22.12 or later, tar and pnpm. The first test, dev or build command downloads and verifies the Soundplan 0.21.0 bank archive. Subsequent runs verify the local files. For offline work, set `SOUNDPLAN_BANK_ARCHIVE` to the path of `soundplan-bank-0.21.0.tgz`. The generated `public/bank` is shared by all songs. To rebuild after a library update, move the previous generated directory aside and run `pnpm bank`.
+
+[Open Finale 29](https://dastari.github.io/soundplan-composer/?demo=finale-29) to load the editable 14-channel tracker demo. The older mix remains a separate example. Choose **Amp / FX** on a sampled strip to audition or bypass drive stages. A change of sampled instrument from the library or the instrument panel replaces the part’s per-note instrument choices too. A switch to a synth clears sample-only articulation and curve data on that channel. Undo restores the previous settings.
 
 ```sh
 pnpm install

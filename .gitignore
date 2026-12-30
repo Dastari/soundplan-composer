@@ -8,3 +8,6 @@ playwright-report/
 *.log
 *.wav
 .DS_Store
+
+# Generated from the pinned Soundplan library
+/public/bank/

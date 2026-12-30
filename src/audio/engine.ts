@@ -51,6 +51,10 @@ interface Span {
   pass: number
 }
 const LOOKAHEAD = 0.28
+// Dense linear playback can outlast a long main-thread stall. Refill in
+// batches to avoid walking every automation point on every timer tick.
+const BUSY_LOOKAHEAD = 1.05
+const BUSY_BATCH = 0.24
 const HIDDEN_LOOKAHEAD = 2.6 // A hidden tab only gets a timer once a second.
 const START_WINDOW = 5
 const LOOP = '__loop'
@@ -371,7 +375,13 @@ class Engine {
       const beat = song.secondsAt(step + song.beatAt(step)) - seconds
       const beats = Math.max(1, Math.round(barStart(song, barAt(song, step) + 1) - barStart(song, barAt(song, step))) / song.beatAt(step))
       const lead = studio().armed && studio().countIn ? beats * beat : 0
-      const at = context.currentTime + 0.06 + lead
+      // Wire the inserts before setting the start time. Building a large deck
+      // can itself take longer than the 60 ms allowed to queue the first beat.
+      const prepared = notes ? this.mixer.createDeck(song) : undefined
+      // Start on a render quantum just as an offline render does. This keeps pitch
+      // envelopes and nonlinear inserts aligned when the audio clock is already running.
+      const quantum = 128 / context.sampleRate
+      const at = Math.ceil((context.currentTime + 0.06 + lead) / quantum) * quantum
       for (let i = 0; i < beats && lead; i++) this.click(at - lead + i * beat, i === 0)
       this.startStep = this.paused?.at === from ? this.paused.start : step
       this.paused = undefined
@@ -380,8 +390,8 @@ class Engine {
       this.jump = undefined
       this.spans = [{ at, from: seconds, to: this.spanEnd(song, seconds), pass: 0 }]
       this.level = this.levelAt(song, step)
-      if (notes) {
-        this.newDeck(song, at)
+      if (prepared) {
+        this.newDeck(song, at, 0.003, prepared)
         this.resume(song, seconds, at)
       }
       if (this.player) this.startPlayer(this.player, at, seconds)
@@ -546,8 +556,8 @@ class Engine {
 
   // ---- Deck --------------------------------------------------------------------------------------
 
-  private newDeck(song: CompiledSong, at: number, fade = 0.003) {
-    this.deck = this.mixer.createDeck(song)
+  private newDeck(song: CompiledSong, at: number, fade = 0.003, prepared?: MusicDeck) {
+    this.deck = prepared ?? this.mixer.createDeck(song)
     this.deck.fadeTo(1, fade, at, 0)
     this.shape = shapeOf(song, this.bank)
     this.stale = false
@@ -653,7 +663,12 @@ class Engine {
     const now = context.currentTime
     if (now > this.endsAt + this.latency) return this.finish()
     if (this.cursor < now - 0.1) this.cursor = now // Do not replay what a stalled tab missed.
-    const horizon = now + (document.hidden ? HIDDEN_LOOKAHEAD : LOOKAHEAD)
+    const score = this.compiled!
+    const dense = score.notes.length > 12 * score.lengthSeconds && !studio().armed &&
+      !this.player && !score.source.sections?.length && !this.loopSpan(score)
+    const ahead = document.hidden ? HIDDEN_LOOKAHEAD : dense ? BUSY_LOOKAHEAD : LOOKAHEAD
+    const horizon = now + ahead
+    if (dense && horizon - this.cursor < BUSY_BATCH) return
     while (this.cursor < horizon) {
       const song = this.compiled!
       const span = this.spans.at(-1)!

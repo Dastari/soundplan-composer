@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Updated Soundplan to 0.21.0.
+- The Sounds library and demo songs use the shared Soundplan bank. Finale 29 keeps its original takes and has a direct link at `?demo=finale-29`.
+- Use **Amp / FX** to hear a sample through high gain, cabinet or saturation. Bypass the drive stages or give a kit pad or sample its own channel.
+- Selecting a different sample instrument replaces the note overrides on that part. Other channels keep their shared patterns.
+- Schedule dense scores farther ahead and align transport starts with the audio render block.
+
 ## 0.3.3
 
 - Keep track controls and arrangement rows aligned when scrolling either side with desktop scrollbars. Dropping the playhead near an edge keeps the selected beat visible.

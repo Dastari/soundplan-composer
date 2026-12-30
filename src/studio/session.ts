@@ -151,7 +151,8 @@ export const boot = () =>
           return null
         }
       })()
-      const demo = last?.startsWith('demo:') ? last.slice(5) : null
+      const direct = new URLSearchParams(location.search).get('demo')
+      const demo = direct === 'finale-29' ? 'soundplan-finale-foundry-29' : last?.startsWith('demo:') ? last.slice(5) : null
       if (demo ? !demos.some((d) => d.id === demo) : !last || !(await openProject(last).catch(() => false))) await openDemo(FIRST_DEMO)
       else if (demo) await openDemo(demo)
       useSession.setState({ ready: true })
