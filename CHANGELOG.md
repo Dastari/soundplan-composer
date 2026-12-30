@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Keep track controls and arrangement rows aligned when scrolling either side with desktop scrollbars. Dropping the playhead near an edge keeps the selected beat visible.
+
 ## 0.3.2
 
 - Drag across the on-screen piano to hear notes as you cross each key. While a sample loads, the monitor uses a nearby take of the same instrument or the channel synth. Recorded notes and exports keep the selected sound.

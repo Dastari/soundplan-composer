@@ -22,6 +22,7 @@ const carry = async (page: Page, panel: string, by: number, held?: () => Promise
 
 test('space pauses and goes on from the same place, and Stop goes back', async ({ studio: page }) => {
   await page.locator('.arrange .lanes').click({ position: { x: 200, y: 8 } })
+  await expect.poll(() => seconds(page)).toBeGreaterThan(0)
   const began = await seconds(page)
   expect(began).toBeGreaterThan(0)
   await page.keyboard.press('Space')
