@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- On short arrangement panels, scroll up from the tracks to reach song automation. The bar ruler stays visible and track controls follow the timeline even when the headers would fill the panel.
+
 ## 0.4.0
 
 - Updated Soundplan to 0.21.0.

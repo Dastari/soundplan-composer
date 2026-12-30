@@ -59,3 +59,51 @@ test('the arrangement ruler and rows stay aligned when scrolling either pane', a
   await aligned()
   await page.getByRole('button', { name: 'Stop', exact: true }).first().click()
 })
+
+test('Finale keeps the ruler, song lanes and tracks reachable in a short arrangement', async ({ studio: page }) => {
+  await page.goto('./?demo=finale-29')
+  const box = page.locator('.arrange .lanes')
+  const heads = page.locator('.arrange-heads')
+  await expect(heads.locator('.arrange-name')).toHaveCount(14)
+  const zoom = page.locator('.studio-panel').filter({ has: box }).getByRole('button', { name: 'Zoom in', exact: true })
+  await zoom.click()
+  await zoom.click()
+  const offset = () => box.evaluate((e) => e.scrollTop)
+  const aligned = () => expect.poll(() => box.evaluate((canvas) => {
+    const panel = canvas.closest('.arrange')!
+    const heads = panel.querySelector('.arrange-heads')!
+    const first = heads.querySelector('.arrange-head')!.getBoundingClientRect()
+    const lane = canvas.querySelector('canvas')!.getBoundingClientRect()
+    const labels = [...panel.querySelectorAll('.arrange-corner')].reduce((h, e) => h + e.getBoundingClientRect().height, 0)
+    return Math.max(
+      first.height - heads.clientHeight,
+      Math.abs(heads.scrollTop - canvas.scrollTop),
+      Math.abs(first.top - (lane.top + labels - canvas.scrollTop)),
+      Math.abs(panel.querySelector('.arrange-corner')!.getBoundingClientRect().top - lane.top),
+    )
+  })).toBeLessThanOrEqual(1)
+
+  await aligned()
+  const rhythm = heads.locator('.arrange-name').nth(1)
+  await expect(rhythm).toBeInViewport()
+  const label = (await rhythm.boundingBox())!
+  const view = (await box.boundingBox())!
+  await box.click({ position: { x: 50, y: label.y + label.height / 2 - view.y } })
+  await expect(rhythm).toHaveAttribute('aria-pressed', 'true')
+  await box.hover()
+  await page.mouse.wheel(620, 950)
+  await expect.poll(offset).toBeGreaterThan(500)
+  await aligned()
+  await heads.hover({ position: { x: 50, y: 20 } })
+  await page.mouse.wheel(-100, -1200)
+  await expect.poll(offset).toBe(0)
+  await expect(heads.getByRole('button', { name: 'Tempo', exact: true })).toBeInViewport()
+  await aligned()
+  await page.setViewportSize({ width: 1510, height: 1020 })
+  await expect(heads.getByRole('button', { name: 'Tempo', exact: true })).toHaveCount(0)
+  await expect(page.locator('.arrange-corner').getByRole('button', { name: 'Tempo', exact: true })).toBeInViewport()
+  await aligned()
+  await page.setViewportSize({ width: 1350, height: 580 })
+  await aligned()
+  await expect(heads.locator('.arrange-name').first()).toBeInViewport()
+})
