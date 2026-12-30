@@ -47,6 +47,56 @@ test('the piano plays from the letters, names the chord, and moves by octaves', 
   await expect(chord).toHaveText('')
 })
 
+test('dragging over the piano plays each key immediately while the loud layer is still downloading', async ({ studio: page }) => {
+  // Leave the layers used by typing available, but withhold the loud takes for the entire drag.
+  const gate = Promise.withResolvers<void>()
+  let requested = 0
+  await page.route(/\/grand-\d+-82-.*\.mp3$/, async (route) => {
+    requested++
+    await gate.promise
+    await route.continue()
+  })
+  const starts = await page.evaluateHandle(() => {
+    const counts = { attacks: 0, lifts: 0 }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Grand takes last several seconds. Its separate key releases are just over half a second.
+      if (this.buffer && this.buffer.duration > 1) counts.attacks++
+      else counts.lifts++
+      start.apply(this, args)
+    }
+    return counts
+  })
+  await workspace(page, 'Record')
+  const piano = page.getByRole('img', { name: /^Keyboard from/ })
+  await expect(piano).toHaveAccessibleName(/Z plays C4/)
+  // Wait for the typed octave to be ready before requesting a different velocity layer.
+  await page.keyboard.down('KeyQ')
+  await expect.poll(() => starts.evaluate((s) => s.attacks)).toBe(1)
+  await page.keyboard.up('KeyQ')
+  const label = (await piano.getAttribute('aria-label'))!
+  const [first, last] = [...label.matchAll(/([A-G])(-?\d)/g)].map(([, note, octave]) => Number(octave) * 7 + 'CDEFGAB'.indexOf(note!))
+  const { x, y, width, height } = (await piano.boundingBox())!
+  const white = width / (last! - first! + 1)
+  const move = (i: number) => page.mouse.move(x + white * (4 * 7 - first! + i + 0.5), y + height * 0.9)
+  try {
+    await move(0)
+    await page.mouse.down()
+    for (let i = 1; i < 7; i++) await move(i)
+    await page.mouse.up()
+    await expect.poll(() => starts.jsonValue()).toEqual({ attacks: 8, lifts: 8 })
+    await expect.poll(() => requested).toBeGreaterThan(0)
+  } finally {
+    gate.resolve()
+  }
+  // Let the blocked requests finish, then prove the next explicit press is the only new attack.
+  await page.waitForLoadState('networkidle')
+  await page.mouse.down()
+  await expect.poll(() => starts.evaluate((s) => s.attacks)).toBe(9)
+  await page.mouse.up()
+  await expect.poll(() => starts.jsonValue()).toEqual({ attacks: 9, lifts: 9 })
+})
+
 test('records what is typed, as one step to undo', async ({ studio: page }) => {
   await recording(page)
   await record(page).click()

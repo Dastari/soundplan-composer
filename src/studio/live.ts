@@ -60,7 +60,7 @@ function strike(source: string, midi: number, velocity: number, late: number): N
     for (const hat of hats) engine.cut(hat)
     hats = [id]
   }
-  void engine.press(id, sound, midi, velocity, sound.sample ? { take: ++count } : undefined, kit)
+  void engine.press(id, sound, midi, velocity, sound.sample ? { take: ++count } : undefined, kit, !kit && source.startsWith('board-'))
   let step: number | null = null
   if (running() && engine.lead < EARLY) {
     const timing = timingOf(doc.song)
