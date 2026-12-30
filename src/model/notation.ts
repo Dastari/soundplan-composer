@@ -38,6 +38,8 @@ export interface Head {
   velocity: number
   fx: RowEffects | undefined
   fret: Fret | undefined
+  /** General MIDI key, including for a single drum triggered at another pitch. */
+  pad?: number
   /** Notehead of a drum. */
   shape?: 'x' | 'circle' | 'diamond' | 'triangle' | undefined
 }
@@ -514,13 +516,13 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
   const tab = kind === 'drums' ? 'off' : (choice.tab ?? (choice.staff && choice.staff !== natural.staff ? (kind === 'guitar' || kind === 'bassGuitar' ? 'with' : 'off') : natural.tab))
   const tuningName = choice.tuning ?? (kind === natural.staff ? natural.tuning : kind === 'bassGuitar' ? 'bass4' : 'standard')
   const capo = choice.capo ?? 0
-  const key = JSON.stringify([signature, finest, kind, tab, tuningName, capo, bars.map((b) => [b.start, b.metre.beats, b.metre.unit]), song.stepsPerBeat, sample])
+  const single = kitOf(doc, sample) ? undefined : singleDrum(sample)
+  const key = JSON.stringify([signature, finest, single, kind, tab, tuningName, capo, bars.map((b) => [b.start, b.metre.beats, b.metre.unit]), song.stepsPerBeat, sample])
   const known = notes.length ? partCache.get(notes)?.get(key) : undefined
   if (known) return known
   const staves = CLEFS[kind]
   const tuning = tab === 'off' ? undefined : tuningOf(tuningName)
   const frets = tuning ? fingering(notes, tuning, capo, song.stepsPerBeat) : undefined
-  const single = kitOf(doc, sample) ? undefined : singleDrum(sample)
 
   // Steps to ticks, bar by bar, so a change of metre keeps the count.
   const starts: number[] = []
@@ -549,6 +551,34 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
   const played = isPlayed(attacks.flat())
   const shortest = finest ?? (played ? 16 : undefined)
   const segments = bars.map((bar, i) => segmentsOf(bar.metre, attacks[i]!, shortest))
+  // The simplest grid can land two strokes of one pitch on the same tick,
+  // including on opposite sides of a bar line. Refine only those beats in
+  // automatic mode. Leave a deliberately chosen shortest value in force.
+  if (!finest) {
+    for (;;) {
+      const previous = new Map<number, { from: number; tick: number; segment: Segment }>()
+      const crowded = new Set<Segment>()
+      for (const { note, bar, from } of raw) {
+        if (note.fx?.grace) continue
+        const at = from - starts[bar]!
+        const tick = Math.min(ends - 3, starts[bar]! + snap(segments[bar]!, at))
+        const segment = segmentAt(segments[bar]!, at)
+        const before = previous.get(note.midi)
+        if (before && before.tick === tick && before.from !== from) {
+          crowded.add(before.segment)
+          crowded.add(segment)
+        }
+        previous.set(note.midi, { from, tick, segment })
+      }
+      let changed = false
+      for (const segment of crowded) {
+        if (segment.grid < 6) continue
+        segment.grid = segment.grid === 72 ? 24 : segment.grid / 2
+        changed = true
+      }
+      if (!changed) break
+    }
+  }
   const snapTo = (tick: number) => {
     let bar = starts.findLastIndex((s) => s <= tick + 1e-6)
     if (bar < 0) bar = 0
@@ -572,7 +602,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
     const name = drum ? { letter: drum.letter, octave: drum.octave, alter: 0 } : spell(note.midi, signatureAt(signature, bar))
     sounds.push({
       ...{ from, to, feet: !!drum?.feet, grace: !!note.fx?.grace },
-      head: { key: note.key, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum?.shape ? { shape: drum.shape } : {}) },
+      head: { key: note.key, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum ? { pad: single ?? note.midi } : {}), ...(drum?.shape ? { shape: drum.shape } : {}) },
     })
   }
 

@@ -45,6 +45,19 @@ describe('rhythm', () => {
     const rows: Row[] = [[1, 'C5', 40], [50, 'D5', 40], [97, 'E5', 20], [119, 'F5', 22], [146, 'G5', 44]]
     expect(line(rows, { per: 48 })).toEqual(['q C5, q D5, 8 E5, 8 F5, q G5'])
   })
+  it('keeps repeated strokes across a beat or bar line when choosing the grid automatically', () => {
+    const s = song([[87, 'E2', 5], [97, 'E2', 11], [375, 'E2', 5], [385, 'E2', 11]], { per: 96, bars: 2, sample: 'riff' })
+    const part = score(s)
+    expect(writeTextTab({ title: 'Fast', song: s }, part).match(/0/g)).toHaveLength(4)
+    for (const bar of part.bars) for (const voice of bar[0]!.voices)
+      expect(voice.events.reduce((n, e) => n + e.ticks, 0)).toBe(192)
+    const coarse = partScore({ song: s, instruments: {} }, 0, { signature: 0, choice: {}, finest: 16 })
+    expect(writeTextTab({ title: 'Fast', song: s }, coarse).match(/0/g)).toHaveLength(2)
+  })
+  it('still groups a loose chord of different pitches', () => {
+    const part = score(song([[87, 'E2', 24], [97, 'B2', 24]], { per: 96 }))
+    expect(part.bars[0]![0]!.voices[0]!.events.find((e) => e.heads.length)?.heads).toHaveLength(2)
+  })
   it('groups 6/8 in threes', () => {
     const rows: Row[] = [[0, 'C5', 6], [6, 'D5', 6], [12, 'E5', 6], [18, 'F5', 18]]
     expect(line(rows, { more: { meter: [[0, 6, 8]] } })).toEqual(['8 C5, 8 D5, 8 E5, q. F5'])
@@ -187,6 +200,35 @@ describe('files', () => {
       else open.push(tag!)
     }
     expect(open).toEqual([])
+  })
+  it('retains the kit pad for every MusicXML drum stroke, including repeats', () => {
+    const s = song([[0, 'C2', 3], [0, 'F#2', 3], [12, 'D2', 3], [375, 'C2', 4], [385, 'C2', 4]], { sample: 'drumKit', per: 96, bars: 2 })
+    const xml = writeMusicXml({ title: 'Kit', song: s }, [score(s)], 0)
+    expect(xml.match(/<midi-channel>10<\/midi-channel>/g)).toHaveLength(3)
+    expect(xml.match(/<instrument id="P1-D36"\/>/g)).toHaveLength(3)
+    for (const [key, label] of [[36, 'Kick'], [38, 'Snare'], [42, 'Closed hat']] as const) {
+      expect(xml).toContain(`<score-instrument id="P1-D${key}"><instrument-name>${label}</instrument-name>`)
+      expect(xml).toContain(`<midi-instrument id="P1-D${key}"><midi-channel>10</midi-channel><midi-unpitched>${key + 1}</midi-unpitched>`)
+      expect(xml).toContain(`<instrument id="P1-D${key}"/>`)
+    }
+  })
+  it('distinguishes a pitched kick from the same note in a custom kit', () => {
+    const s = song([[0, 'C4', 12]], { sample: 'kick' })
+    const xml = writeMusicXml({ title: 'Kick', song: s }, [score(s)], 0)
+    expect(xml).toContain('<instrument id="P1-D36"/>')
+    const doc = { title: 'Kit', song: s, kits: { kick: { 60: 'Pop & click' } }, instruments: { kick: { attack: 0, release: 0.1, zones: [] } } }
+    const custom = writeMusicXml(doc, [partScore(doc, 0, { signature: 0, choice: {} })], 0)
+    expect(custom).toContain('<score-instrument id="P1-D60"><instrument-name>Pop &amp; click</instrument-name>')
+    expect(custom).toContain('<instrument id="P1-D60"/>')
+  })
+  it('distinguishes two parts of the same instrument in the score and tab', () => {
+    const s = { ...guitar, channels: [guitar.channels[0]!, { ...guitar.channels[0]!, label: 'Lead & rhythm' }] }
+    const second = partScore({ song: s, instruments: {} }, 1, { signature: 1, choice: {} })
+    const doc = { title: 'Duet', song: s }
+    const xml = writeMusicXml(doc, [part, second], 1)
+    expect(xml).toContain('<part-name>Riff 1</part-name>')
+    expect(xml).toContain('<part-name>Lead &amp; rhythm</part-name>')
+    expect(writeTextTab(doc, second)).toContain('Lead & rhythm, Standard')
   })
   it('writes a text tab', () => {
     expect(writeTextTab({ title: 'Riff', song: guitar }, part).split('\n').slice(0, 9)).toEqual([
