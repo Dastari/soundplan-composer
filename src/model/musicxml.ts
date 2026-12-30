@@ -198,18 +198,33 @@ export function writeTextTab(doc: Pick<Doc, 'title' | 'song'>, part: PartScore, 
   const rows = names.length
   const bars = barsOf(doc.song)
   const blocks = part.bars.map((staves, b) => {
-    const events = staves.flatMap((s) => s.voices).flatMap((v) => v.events).filter((e) => e.heads.some((h) => h.fret && !h.from))
-    const times = [...new Set(events.map((e) => Math.round(e.at * 4)))].sort((a, b) => a - b)
+    const attacks = staves.flatMap((s) => s.voices).flatMap((v) => v.events).flatMap((e) => [
+      ...e.grace.map((head) => ({ at: e.at, grace: true, head })),
+      ...e.heads.map((head) => ({ at: e.at, grace: false, head })),
+    ])
+    attacks.sort((a, b) => a.at - b.at || Number(b.grace) - Number(a.grace) || a.head.start - b.head.start)
+    const columns: { at: number; grace: boolean; cells: string[] }[] = []
+    for (const { at, grace, head } of attacks) {
+      if (head.from || !head.fret) continue
+      // A chord shares a column. A grace note or a second attack on the
+      // same string needs its own, even when both snap to the same tick.
+      const row = head.fret.string - 1
+      let column = columns.at(-1)
+      if (!column || column.at !== at || grace || column.grace || column.cells[row]) {
+        column = { at, grace, cells: Array.from({ length: rows }, () => '') }
+        columns.push(column)
+      }
+      column.cells[row] = grace ? `(${head.fret.fret})` : String(head.fret.fret)
+    }
     const lines = Array.from({ length: rows }, () => '-')
-    times.forEach((time, i) => {
-      const cells = Array.from({ length: rows }, () => '')
-      for (const e of events) if (Math.round(e.at * 4) === time) for (const h of e.heads) if (h.fret && !h.from) cells[h.fret.string - 1] = String(h.fret.fret)
+    columns.forEach(({ at, cells }, i) => {
       const wide = Math.max(...cells.map((c) => c.length))
       // Longer notes leave more room, a dash to a sixteenth.
-      const gap = Math.max(1, Math.min(8, Math.round(((times[i + 1] ?? barTicks(bars[b]!.metre) * 4) - time) / Q)))
+      const next = columns[i + 1]?.at ?? barTicks(bars[b]!.metre)
+      const gap = Math.max(1, Math.min(8, Math.round(((next - at) * 4) / Q)))
       lines.forEach((_, r) => (lines[r] += cells[r]!.padEnd(wide, '-') + '-'.repeat(gap)))
     })
-    if (!times.length) lines.forEach((_, r) => (lines[r] += '-----'))
+    if (!columns.length) lines.forEach((_, r) => (lines[r] += '-----'))
     return lines
   })
   const out = [doc.title, `${partName(doc, part)}, ${part.tuning.label}${part.capo ? `, capo ${part.capo}` : ''}`, '']

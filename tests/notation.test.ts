@@ -286,6 +286,18 @@ describe('files', () => {
     expect(xml).toContain('<part-name>Lead &amp; rhythm</part-name>')
     expect(writeTextTab(doc, second)).toContain('Lead & rhythm, Standard')
   })
+  it('writes consecutive frets in attack order even when they snap to the same time', () => {
+    const s = song([[87, 'E2', 6], [97, 'G2', 6]], { sample: 'riff', per: 96 })
+    const part = score(s)
+    expect(part.bars[0]![0]!.voices[0]!.events.find((e) => e.heads.length)?.heads).toHaveLength(2)
+    expect(writeTextTab({ title: 'Quick', song: s }, part)).toContain('E|-0-3-')
+  })
+  it('places grace frets before the main stroke and skips tied continuations', () => {
+    const s = song([[33, 'F#2', 2, 0.7, { grace: 1 }], [36, 'G2', 24]], { sample: 'riff', bars: 2 })
+    const text = writeTextTab({ title: 'Pickup', song: s }, score(s))
+    expect(text).toContain('E|-(2)-3-')
+    expect(text.match(/\d+/g)).toEqual(['2', '3'])
+  })
   it('writes a text tab', () => {
     expect(writeTextTab({ title: 'Riff', song: guitar }, part).split('\n').slice(0, 9)).toEqual([
       'Riff', 'Riff, Standard', '', 'E|--------------------|----------|', 'B|--------------------|----------|', 'G|--------------------|----------|',

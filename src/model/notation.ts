@@ -26,6 +26,8 @@ export interface Metre {
 export interface Head {
   /** The note this head shows a part of. */
   key: string
+  /** Original attack step, before the notation grid can group nearby strokes. */
+  start: number
   midi: number
   letter: string
   alter: number
@@ -607,7 +609,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
     const name = drum ? { letter: drum.letter, octave: drum.octave, alter: 0 } : spell(note.midi, signatureAt(signature, bar))
     sounds.push({
       ...{ from, to, feet: !!drum?.feet, grace: !!note.fx?.grace },
-      head: { key: note.key, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum ? { pad: single ?? note.midi } : {}), ...(drum?.shape ? { shape: drum.shape } : {}) },
+      head: { key: note.key, start: note.start, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum ? { pad: single ?? note.midi } : {}), ...(drum?.shape ? { shape: drum.shape } : {}) },
     })
   }
 
