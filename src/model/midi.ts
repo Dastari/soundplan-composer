@@ -164,6 +164,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
   const meters: { tick: number; beats: number; unit: number }[] = []
   const signatures: { tick: number; tonic: number; minor: boolean }[] = []
   const parts: MidiPart[] = []
+  let endTick = 0
   const pitch: PitchEvent[][] = Array.from({ length: 16 }, () => [])
   for (let t = 0; t < tracks && file.left >= 8; t++) {
     const kind = file.text(4)
@@ -190,7 +191,8 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
         const type = file.byte()
         const length = file.variable()
         const next = file.at + length
-        if (type === 0x03) label = file.text(length).trim()
+        if (type === 0x2f && length === 0) endTick = Math.max(endTick, tick)
+        else if (type === 0x03) label = file.text(length).trim()
         else if (type === 0x51 && length === 3) tempos.push({ tick, bpm: 60_000_000 / ((file.byte() << 16) | (file.byte() << 8) | file.byte()) })
         else if (type === 0x58) meters.push({ tick, beats: file.byte(), unit: 2 ** file.byte() })
         else if (type === 0x59 && length === 2) {
@@ -246,7 +248,9 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
 
   // Meter changes only count on a bar line, so walk the bars.
   meters.sort((a, b) => a.tick - b.tick)
-  const lastStep = Math.max(...parts.flatMap((p) => p.notes.map((n) => toStep(n.end))))
+  // A loop may end several silent bars after its final note-off.
+  let lastStep = toStep(endTick)
+  for (const part of parts) for (const note of part.notes) lastStep = Math.max(lastStep, toStep(note.end))
   const valid = (m: { beats: number; unit: number }) => [2, 4, 8, 16].includes(m.unit) && m.beats > 0
   const meter: [number, number, number][] = []
   let [beats, unit] = [4, 4]
@@ -428,7 +432,7 @@ export function writeMidi(source: SongSource | Doc, conditions: readonly string[
     const data = [...new TextEncoder().encode(value)]
     return [0xff, type, ...variable(data.length), ...data]
   }
-  const track = (events: Event[]) => {
+  const track = (events: Event[], end = 0) => {
     events.sort((a, b) => a.tick - b.tick || a.order - b.order)
     let at = 0
     const body = events.flatMap((e) => {
@@ -436,7 +440,7 @@ export function writeMidi(source: SongSource | Doc, conditions: readonly string[
       at = e.tick
       return [...variable(delta), ...e.data]
     })
-    body.push(0, 0xff, 0x2f, 0)
+    body.push(...variable(Math.max(0, end - at)), 0xff, 0x2f, 0)
     const size = body.length
     return [0x4d, 0x54, 0x72, 0x6b, size >>> 24, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...body]
   }
@@ -462,7 +466,7 @@ export function writeMidi(source: SongSource | Doc, conditions: readonly string[
     if (key) conductor.push({ tick: tick(timing.barSteps[bar] ?? 0), order: 0, data: [0xff, 0x59, 2, signatureOf(key.tonic, key.minor) & 255, Number(key.minor)] })
   }
   for (const section of song.sections ?? []) conductor.push({ tick: tick(timing.barSteps[section.entry] ?? 0), order: 1, data: text(6, section.name) })
-  const tracks = [track(conductor)]
+  const tracks = [track(conductor, tick(compiled.lengthSteps))]
   const tickAt = (seconds: number) => tick(compiled.stepAt(seconds))
   const choices = project ? source.notation?.staves : undefined
   const outputs = song.channels.map((channel, i) => {

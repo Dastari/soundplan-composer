@@ -66,6 +66,23 @@ const line = (notes: SongNote[], sample = 'riff'): SongSource => ({
   patterns: { a: { steps: 48, notes } },
 })
 
+it('preserves the ending rest through tempo and meter changes without stretching the note', () => {
+  const source: SongSource = {
+    ...line([[0, 'E2', 12]]), loopBars: 3, tempo: [[0, 120], [48, 90]], meter: [[1, 3, 4]],
+  }
+  const bytes = writeMidi(source)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const end = 22 + view.getUint32(18)
+  // Six silent quarter notes follow the last conductor event, at 960 ticks per quarter.
+  expect([...bytes.slice(end - 5, end)]).toEqual([0xad, 0, 0xff, 0x2f, 0])
+  const copy = readMidi(bytes.buffer, 'copy', { stepsPerBeat: 12 })
+  expect(copy.loopBars).toBe(3)
+  const compiled = compileSong(copy)
+  expect(compiled.lengthSeconds).toBeCloseTo(6, 5)
+  expect(compiled.notes).toHaveLength(1)
+  expect(compiled.notes[0]?.durationSeconds).toBeCloseTo(0.5, 5)
+})
+
 it('sets one bend range, samples the curve, and centres the wheel between adjoining notes', () => {
   const events = messages(writeMidi(line([
     [0, 'C4', 12, 1, { pitchCurve: [[0, -400], [12, 400]] }],
