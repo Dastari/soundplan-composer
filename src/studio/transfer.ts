@@ -6,12 +6,13 @@ import type { Doc } from '~/model/song'
 import { importAudio, save } from './session'
 import { openDoc } from './store'
 import { showPanel } from './ui-state'
-import { addAsset, measurePeaks, type Asset } from '~/model/files'
+import { addAsset, measurePeaks, restoreKitFiles, type Asset } from '~/model/files'
 import { writeAsset } from '~/model/storage'
 import { engine } from '~/audio/engine'
 
 const TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', opus: 'audio/ogg', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac' }
 async function open(doc: Doc) {
+  restoreKitFiles(doc.instruments)
   openDoc(doc)
   await save()
   toast.success(`${doc.title} imported.`)
