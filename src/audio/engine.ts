@@ -4,7 +4,7 @@
 // so a score sounds here as it does in a game. The scheduler is the studio's. Soundplan's Sequencer plays a
 // compiled song, and a composer has to hear edits, loop regions and mutes while the song runs.
 import {
-  compileSong, createReverbImpulse, humanizeNote, liveNote, MusicMixer, noteWindow, Player, protectOutput, SampleBank,
+  compileSong, createReverbImpulse, humanizeNote, liveNote, MusicMixer, noteWindow, Player, protectOutput, SampleBank, sampleZone,
 } from 'soundplan'
 import type { CompiledSong, Insert, InstrumentMap, LiveVoice, MusicDeck, RowEffects, Section, SongChannel, SongSource } from 'soundplan'
 import { create } from 'zustand'
@@ -100,6 +100,32 @@ interface Hand {
 const LIVE_FX = ['sample', 'take', 'pan', 'bendCents', 'vibratoCents', 'vibratoDelay', 'legatoMs', 'damping', 'releaseMs'] as const
 const LIVE_SYNTH_FX: readonly string[] = ['pan', 'bendCents']
 
+/** A drag cannot wait in the decode queue. Only the synchronous noteOn sees the substitute
+ * zone. Preparation, key-off samples, and the transport always resolve the authored take. */
+class AuditionBank extends SampleBank {
+  private preview?: { name: string; zone: ReturnType<SampleBank['zone']> }
+
+  override zone(...args: Parameters<SampleBank['zone']>) {
+    return this.preview?.name === args[0] ? this.preview.zone : super.zone(...args)
+  }
+
+  playReady(name: string, midi: number, velocity: number, take: number, play: () => LiveVoice) {
+    if (this.ready(this.zone(name, midi, velocity, take).file)) return play()
+    const def = this.map[name]!
+    const source = def.alias ? this.map[def.alias] : def
+    const zones = source?.zones?.filter((z) => Math.abs(z.root - midi) <= 6 && this.ready(z.file))
+    if (!zones?.length) return
+    // Let Soundplan pick the closest available root and velocity layer and transpose it as usual.
+    const zone = sampleZone({ [name]: { ...def, alias: undefined, zones } }, name, midi, velocity, take)
+    this.preview = { name, zone }
+    try {
+      return play()
+    } finally {
+      this.preview = undefined
+    }
+  }
+}
+
 class Engine {
   context: AudioContext | undefined
   readonly map: InstrumentMap = {}
@@ -107,6 +133,7 @@ class Engine {
   private bank!: SampleBank
   private mixer!: MusicMixer
   private auditions!: MusicMixer
+  private liveBank!: AuditionBank
   private mix!: GainNode
   private notes!: GainNode
   private recordings!: GainNode
@@ -209,7 +236,8 @@ class Engine {
       this.buildMixer()
       // Auditions hold notes longer than the score does. Their own bank keeps them from trimming its samples.
       const hall = createReverbImpulse(context, 2.8)
-      this.auditions = new MusicMixer(context, this.notes, new SampleBank(this.map, urlOf), hall)
+      this.liveBank = new AuditionBank(this.map, urlOf, read)
+      this.auditions = new MusicMixer(context, this.notes, this.liveBank, hall)
     })().catch((error: unknown) => {
       this.starting = undefined
       throw error
@@ -227,8 +255,8 @@ class Engine {
     return response.arrayBuffer()
   }
   /** The bank decodes two files at a time. Download ahead of it, so a slow connection is not the limit. */
-  private prefetch(files: readonly string[]) {
-    const queue = files.filter((f) => !this.bank.ready(f) && !this.bytes.has(f))
+  private prefetch(files: readonly string[], bank = this.bank) {
+    const queue = files.filter((f) => !bank.ready(f) && !this.bytes.has(f))
     const next = () => {
       const file = queue.shift()
       if (!file) return
@@ -924,21 +952,36 @@ class Engine {
    * Start a held note on a channel's sound, its inserts and sends included.
    * With `ring` it sounds to its natural end, whatever the key does, unless `cut` stops it.
    */
-  async press(id: string, channel: SongChannel, midi: number, velocity: number, fx?: RowEffects, ring = false) {
+  async press(id: string, channel: SongChannel, midi: number, velocity: number, fx?: RowEffects, ring = false, pointer = false) {
     this.release(id)
     let released = false
     const key: { release: () => void; voice?: LiveVoice } = { release: () => (released = true) }
     this.held.set(id, key)
     await this.start()
+    if (pointer && this.held.get(id) !== key) return
     const effects = this.liveFx(channel, fx)
     const name = effects.sample ?? channel.sample
     if (name && !this.instrument(name)?.zones?.length) return void this.held.delete(id)
     // Name the take, so that the one that is loaded is the one that plays.
     if (name) effects.take ??= 1
-    const { song } = this.handFor(channel, ring)
-    await this.auditions.samples.prepare(this.context!, { ...song, notes: [liveNote(song, 0, midi, velocity, effects, 1)] })
-    const hand = this.handFor(channel, ring)
-    const voice = hand.deck.noteOn(0, midi, velocity, effects)
+    let hand = this.handFor(channel, ring)
+    const { song } = hand
+    const prepared = this.liveBank.prepare(this.context!, { ...song, notes: [liveNote(song, 0, midi, velocity, effects, 1)] })
+    let voice: LiveVoice | undefined
+    if (pointer && name && !ring) {
+      // The next visit gets the exact take. Never replay a passed key when the download finishes.
+      void prepared.catch(() => {})
+      voice = this.liveBank.playReady(name, midi, velocity, effects.take!, () => hand.deck.noteOn(0, midi, velocity, effects))
+      if (!voice) {
+        // No nearby samples yet. Monitor the channel's own synth patch on the same mix path.
+        hand = this.handFor({ ...channel, sample: undefined }, false)
+        voice = hand.deck.noteOn(0, midi, velocity)
+      }
+    } else {
+      await prepared
+      hand = this.handFor(channel, ring)
+      voice = hand.deck.noteOn(0, midi, velocity, effects)
+    }
     if (this.wheel) voice.bend(this.wheel)
     key.voice = voice
     if (ring) {
@@ -965,7 +1008,9 @@ class Engine {
     const takes = zones.some((z, i) => zones.some((o, k) => k > i && o.root === z.root && o.min === z.min)) ? [1, 2] : [1]
     const { song } = this.handFor(channel, true)
     const notes = keys.flatMap((midi) => levels.flatMap((level) => takes.map((take) => liveNote(song, 0, midi, level, { take }, take))))
-    await this.auditions.samples.prepare(this.context!, { ...song, notes }).catch(() => {})
+    const preview = { ...song, notes }
+    this.prefetch([...this.liveBank.files(preview)], this.liveBank)
+    await this.liveBank.prepare(this.context!, preview).catch(() => {})
   }
   /** Bend every key that is down, and those that follow. */
   setWheel(cents: number) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Drag across the on-screen piano to hear notes as you cross each key. While a sample loads, the monitor uses a nearby take of the same instrument or the channel synth. Recorded notes and exports keep the selected sound.
+
 ## 0.3.1
 
 - **Themes → Finale** opens the editable Foundry 29 performance, with 14 channels and no recording layer. **Finale, original mix** keeps the earlier version available.
