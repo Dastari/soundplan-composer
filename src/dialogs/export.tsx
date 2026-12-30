@@ -9,7 +9,6 @@ import { BITRATES, FORMATS, type Bitrate, type Format } from '~/audio/encode'
 import { writeBundle, type BundleOptions } from '~/model/bundle'
 import { writeMidi } from '~/model/midi'
 import { save } from '~/model/files'
-import { kitOf } from '~/model/kit'
 import { clockLabel, compile, slug } from '~/model/song'
 import { IconDownload } from '~/studio/icons'
 import { rangeOf, runExport, type ExportResult, type ExportSettings } from '~/studio/export'
@@ -69,7 +68,7 @@ export function ExportDialog() {
         save(made.name, made.blob)
       } else {
         const name = slug(studio().doc.title)
-        if (kind === 'midi') save(`${name}.mid`, new Blob([writeMidi(song, doc.conditions, (c) => !!kitOf(doc, c.sample))], { type: 'audio/midi' }))
+        if (kind === 'midi') save(`${name}.mid`, new Blob([writeMidi(doc)], { type: 'audio/midi' }))
         else if (kind === 'score') save(`${name}.song.json`, new Blob([JSON.stringify(song, null, 1) + '\n'], { type: 'application/json' }))
         else save(`${name}.zip`, await writeBundle(doc, { ...bundle, progress: (done, total) => setJob({ fraction: done / total, label: 'Collecting audio' }) }))
         toast.success(`${doc.title} exported.`)

@@ -3,7 +3,7 @@ import { compileSong } from 'soundplan'
 import type { SongNote, SongSource } from 'soundplan'
 import { expect, it } from 'vitest'
 import { readMidi, writeMidi } from '../src/model/midi'
-import { blankSong } from '../src/model/song'
+import { blankSong, type Doc } from '../src/model/song'
 
 const read = (id: string) => (JSON.parse(readFileSync(`public/demos/${id}.json`, 'utf8')) as { song: SongSource }).song
 it.each(['orchard-last-orange', 'orchard-fight-crossing', 'soundplan-01-theme-piano'])('%s survives a trip through MIDI', (id) => {
@@ -55,7 +55,8 @@ function messages(bytes: Uint8Array, track = 1) {
       at++
       const size = variable()
       at += size
-    } else result.push([tick, status, bytes[at++]!, bytes[at++]!])
+    } else if ((status >> 4) === 0xc) result.push([tick, status, bytes[at++]!])
+    else result.push([tick, status, bytes[at++]!, bytes[at++]!])
   }
   return result
 }
@@ -109,4 +110,48 @@ it('sends no controllers to drums, reused output channels or unbent parts', () =
   const shared = writeMidi(many)
   expect(messages(shared, 1)).toEqual(messages(plain))
   expect(messages(shared, 16)).toEqual(messages(plain))
+})
+
+it('uses authored staves and amps for arbitrary bank names and restores the initial pan', () => {
+  const song = line([[0, 'E2', 12, 1, { pitchCurve: [[0, -350], [6, 0]] }]], 'Take 42')
+  const source = song.channels[0]!
+  const doc: Doc = {
+    title: 'Parts', conditions: [], instruments: {},
+    song: { ...song, channels: [
+      { ...source, pan: -1, inserts: [{ type: 'amp', drive: 4 }] },
+      { ...source, pan: 1, inserts: [{ type: 'highGain', drive: 20 }] },
+      source, source, source,
+    ] },
+    notation: { staves: [
+      { staff: 'guitar' }, { staff: 'guitar' }, { staff: 'bassGuitar' }, { staff: 'guitar' }, { staff: 'guitar', midiProgram: 0 },
+    ] },
+  }
+  const midi = writeMidi(doc)
+  expect(messages(midi).slice(0, 2)).toEqual([[0, 0xc0, 29], [0, 0xb0, 10, 0]])
+  expect(messages(midi, 2).slice(0, 2)).toEqual([[0, 0xc1, 30], [0, 0xb1, 10, 127]])
+  expect(messages(midi, 3).slice(0, 2)).toEqual([[0, 0xc2, 34], [0, 0xb2, 10, 64]])
+  expect(messages(midi, 4)[0]).toEqual([0, 0xc3, 27])
+  expect(messages(midi, 5)[0]).toEqual([0, 0xc4, 0])
+  // All sensitivity, wheel, key and reset messages are unchanged.
+  expect(messages(midi).slice(2)).toEqual(messages(writeMidi(song)))
+  const back = readMidi(midi.buffer, 'parts')
+  expect(back.channels.map((c) => c.sample)).toEqual(['riff', 'riff', 'picked', 'riff', 'grand'])
+  expect(back.channels.map((c) => c.pan)).toEqual([-1, 1, 0, 0, 0])
+})
+
+it('keeps custom kits, percussion staves and reused outputs clear of channel-wide setup', () => {
+  const song = line([[0, 'C2', 12, 1, { pitchCurve: [[0, 80]] }]], 'riff')
+  const source = song.channels[0]!
+  const channels = Array.from({ length: 16 }, () => source)
+  channels[1] = { ...source, sample: 'Pads' }
+  const doc: Doc = {
+    title: 'Kits', conditions: [], song: { ...song, channels },
+    instruments: { Pads: { attack: 0, release: 0.1, zones: [] } }, kits: { Pads: { 36: 'Kick' } },
+    notation: { staves: [null, null, { staff: 'drums' }] },
+  }
+  const midi = writeMidi(doc)
+  for (const track of [1, 16]) expect(messages(midi, track)).toEqual([[0, 0x90, 36, 127], [960, 0x80, 36, 0]])
+  for (const track of [2, 3]) expect(messages(midi, track)).toEqual([[0, 0x99, 36, 127], [960, 0x89, 36, 0]])
+  expect(messages(midi, 10)[0]).toEqual([0, 0xca, 30])
+  expect(messages(writeMidi(song, [], () => true))).toEqual(messages(midi, 2))
 })

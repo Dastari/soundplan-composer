@@ -12,6 +12,8 @@ export type StaffKind = 'treble' | 'bass' | 'alto' | 'tenor' | 'grand' | 'guitar
 export type TabMode = 'off' | 'with' | 'only'
 /** How one channel is written. What is left out is chosen from its sound and range. */
 export interface StaffChoice {
+  /** Optional zero-based General MIDI program for this melodic part. */
+  midiProgram?: number
   staff?: StaffKind
   tab?: TabMode
   tuning?: string

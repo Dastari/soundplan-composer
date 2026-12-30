@@ -1,8 +1,8 @@
 // Standard MIDI files, in and out.
 import type { CompiledNote, SongChannel, SongSource } from 'soundplan'
-import { DRUM_KIT } from './kit'
-import { signatureOf } from './notation'
-import { clamp, compile, keyIn, midiName, packNote, round, slug, timingOf } from './song'
+import { DRUM_KIT, kitOf } from './kit'
+import { signatureOf, type StaffChoice } from './notation'
+import { clamp, compile, keyIn, lookOf, midiName, packNote, round, slug, timingOf, type Doc } from './song'
 
 class Reader {
   at = 0
@@ -44,6 +44,7 @@ interface MidiNote {
   velocity: number
 }
 interface MidiPart {
+  pan?: number
   name: string
   channel: number
   program: number
@@ -59,6 +60,7 @@ function soundFor(part: MidiPart): Pick<SongChannel, 'sample' | 'patch'> {
   if (p === 24 || p === 25) return { sample: 'fingerNylon', patch: 'pluck' }
   if (p === 28) return { sample: 'palmMute', patch: 'pluck' }
   if (p < 32) return { sample: 'riff', patch: 'pluck' }
+  if (p === 34) return { sample: 'picked', patch: 'pluck' }
   if (p < 40) return { patch: 'subtractive' }
   if (p === 41) return { sample: 'violas', patch: 'strings' }
   if (p === 42) return { sample: 'cellos', patch: 'strings' }
@@ -99,6 +101,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     let tick = 0
     let status = 0
     let label = ''
+    const pans: number[] = []
     const mine = new Map<number, MidiPart>()
     const open = new Map<number, MidiNote[]>()
     const programs = new Array<number>(16).fill(0)
@@ -131,6 +134,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
       const [command, channel] = [b >> 4, b & 15]
       const one = file.byte()
       const two = command === 0xc || command === 0xd ? 0 : file.byte()
+      if (command === 0xb && one === 10) pans[channel] = (two - 64) / (two < 64 ? 64 : 63)
       if (command === 0xc) programs[channel] = one
       const id = channel * 128 + one
       if (command === 9 && two > 0) {
@@ -138,6 +142,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
         if (!part) {
           part = { name: label, channel, program: programs[channel]!, notes: [] }
           mine.set(channel, part)
+          part.pan = pans[channel] ?? 0
           parts.push(part)
         }
         const note = { tick, end: tick, midi: one, velocity: two / 127 }
@@ -191,7 +196,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
 
   const channels: SongChannel[] = []
   const patterns: Record<string, { steps: number; notes: ReturnType<typeof packNote>[] }> = {}
-  const add = (label: string, sound: Pick<SongChannel, 'sample' | 'patch'>, notes: MidiNote[], channel: number) => {
+  const add = (label: string, sound: Pick<SongChannel, 'sample' | 'patch'>, notes: MidiNote[], channel: number, pan = 0) => {
     const placed = notes
       .map((n) => ({ step: toStep(n.tick), length: Math.max(1, toStep(n.end) - toStep(n.tick)), midi: n.midi, velocity: n.velocity }))
       .filter((n) => n.step < barLines.at(-1)!)
@@ -214,7 +219,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
       from = line
     }
     while (refs.at(-1)?.startsWith('rest-')) refs.pop()
-    channels.push({ ...sound, vol: 0.7, pan: 0, patterns: refs, ...(channel === 9 ? { articulation: 'oneShot' as const } : {}) })
+    channels.push({ ...sound, vol: 0.7, pan, patterns: refs, ...(channel === 9 ? { articulation: 'oneShot' as const } : {}) })
   }
   const labels = new Set<string>()
   const unique = (label: string) => {
@@ -223,7 +228,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     labels.add(name)
     return name
   }
-  for (const part of parts) add(unique(part.channel === 9 ? 'drums' : part.name || 'part'), soundFor(part), part.notes, part.channel)
+  for (const part of parts) add(unique(part.channel === 9 ? 'drums' : part.name || 'part'), soundFor(part), part.notes, part.channel, part.pan)
   return {
     ...{ name: slug(name), bpm, swing: 0, stepsPerBeat, beatsPerBar: 4, loopBars, masterGainDb: -6, loop: false, humanize: 0 },
     ...(tempo.length > 1 ? { tempo } : {}),
@@ -290,8 +295,35 @@ function pitchBends(events: Event[], gates: Gate[], out: number, tickAt: (second
   }
 }
 
-export function writeMidi(song: SongSource, conditions: readonly string[] = [], drums: (channel: SongChannel) => boolean = (c) => c.sample === DRUM_KIT): Uint8Array<ArrayBuffer> {
-  const { song: compiled, error } = compile(song, conditions)
+// General MIDI sends zero-based program numbers. Only exact bank IDs
+// are known here. Custom samples take their role from the chosen stave.
+const BANK_PROGRAMS = new Map<string, number>([
+  ['grand', 0], ['upright', 0], ['picked', 34], ['fingerNylon', 24], ['pickedGuitar', 27],
+  ['clean', 27], ['mute', 28], ['palmMute', 28], ['lead', 29], ['drivenLead', 29],
+  ['riff', 30], ['distant', 30], ['harmonic', 31], ['violas', 41], ['cellos', 42],
+  ['cello', 42], ['basses', 43], ['spiccato', 45], ['harp', 46], ['timpani', 47],
+  ['violins', 48], ['bowSection', 48], ['flute', 73], ['horn', 60],
+])
+
+function programFor(channel: SongChannel, choice: StaffChoice | null | undefined) {
+  const program = choice?.midiProgram
+  if (program !== undefined && Number.isInteger(program) && program >= 0 && program <= 127) return program
+  const bank = BANK_PROGRAMS.get(channel.sample ?? '')
+  if (choice?.staff === 'bassGuitar') return 34 // Electric bass, picked
+  if (choice?.staff === 'guitar') {
+    if (channel.inserts?.some((fx) => fx.type === 'highGain')) return 30
+    if (channel.inserts?.some((fx) => fx.type === 'amp')) return 29
+    return bank !== undefined && bank >= 24 && bank <= 31 ? bank : 27
+  }
+  return choice?.staff === 'grand' ? 0 : bank
+}
+
+/** A project includes its instrument and stave choices. The song-only
+ * overload retains the original event-only export and kit predicate. */
+export function writeMidi(source: SongSource | Doc, conditions: readonly string[] = [], drums: (channel: SongChannel) => boolean = (c) => c.sample === DRUM_KIT): Uint8Array<ArrayBuffer> {
+  const project = 'song' in source
+  const song = project ? source.song : source
+  const { song: compiled, error } = compile(song, project ? source.conditions : conditions)
   if (!compiled) throw Error(error)
   const timing = timingOf(song)
   const DIVISION = 960
@@ -341,7 +373,11 @@ export function writeMidi(song: SongSource, conditions: readonly string[] = [], 
   for (const section of song.sections ?? []) conductor.push({ tick: tick(timing.barSteps[section.entry] ?? 0), order: 1, data: text(6, section.name) })
   const tracks = [track(conductor)]
   const tickAt = (seconds: number) => tick(compiled.stepAt(seconds))
-  const outputs = song.channels.map((channel, i) => drums(channel) ? 9 : i % 15 >= 9 ? (i % 15) + 1 : i % 15)
+  const choices = project ? source.notation?.staves : undefined
+  const outputs = song.channels.map((channel, i) => {
+    const kit = project ? kitOf(source, channel.sample) || choices?.[i]?.staff === 'drums' : drums(channel)
+    return kit ? 9 : i % 15 >= 9 ? (i % 15) + 1 : i % 15
+  })
   const parts: Gate[][] = song.channels.map(() => [])
   for (const note of compiled.notes) {
     const start = tickAt(note.startSeconds)
@@ -350,11 +386,19 @@ export function writeMidi(song: SongSource, conditions: readonly string[] = [], 
   }
   song.channels.forEach((channel, i) => {
     const out = outputs[i]!
-    const events: Event[] = [{ tick: 0, order: 0, data: text(3, channel.sample ?? channel.patch) }]
+    const label = project && lookOf(channel).label
+    const events: Event[] = [{ tick: 0, order: 0, data: text(3, label || channel.sample || channel.patch) }]
     const gates = parts[i]!
-    // Never send a wheel to the GM kit or to tracks sharing a channel after wraparound.
-    if (out !== 9 && !outputs.some((other, j) => j !== i && other === out && parts[j]!.length))
+    // Program, pan and pitch affect every voice on the MIDI channel.
+    if (gates.length && out !== 9 && !outputs.some((other, j) => j !== i && other === out && parts[j]!.length)) {
+      if (project) {
+        const program = programFor(channel, choices?.[i])
+        if (program !== undefined) events.push({ tick: 0, order: 0, data: [0xc0 | out, program] })
+        const pan = clamp(channel.pan ?? 0, -1, 1)
+        events.push({ tick: 0, order: 0, data: [0xb0 | out, 10, 64 + Math.round(pan * (pan < 0 ? 64 : 63))] })
+      }
       pitchBends(events, gates, out, tickAt)
+    }
     for (const { note, start, end } of gates) {
       events.push({ tick: start, order: 4, data: [0x90 | out, note.midi, clamp(Math.round(note.velocity * 127), 1, 127)] })
       events.push({ tick: end, order: 1, data: [0x80 | out, note.midi, 0] })
