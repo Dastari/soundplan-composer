@@ -31,9 +31,9 @@ export async function importFiles(files: readonly File[]) {
         })
       else if (/\.zip$/i.test(file.name)) {
         const { doc, audio } = readBundle(new Uint8Array(await file.arrayBuffer()))
-        await engine.start()
+        const context = await engine.prepare()
         for (const { file: id, data } of audio) {
-          const buffer = await engine.context!.decodeAudioData(data.buffer.slice(0))
+          const buffer = await context.decodeAudioData(data.buffer.slice(0))
           const blob = new Blob([data], { type: TYPES[id.split('.').at(-1)!.toLowerCase()] ?? '' })
           const asset = { file: id, blob, name: id, seconds: buffer.duration, peaks: measurePeaks(buffer), added: Date.now() }
           addAsset(asset)

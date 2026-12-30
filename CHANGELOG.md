@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- On iOS Safari, Composer requests music playback directly from Play or a key press. A short first tap can sound even while the limiter loads.
+- Composer tries to resume active audio when you return to the studio. If the browser blocks playback, tap Play or a key to retry.
+
 ## 0.4.1
 
 - On short arrangement panels, scroll up from the tracks to reach song automation. The bar ruler stays visible and track controls follow the timeline even when the headers would fill the panel.

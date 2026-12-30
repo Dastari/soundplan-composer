@@ -13,6 +13,7 @@ import { bankInstruments, urlOf } from '~/model/files'
 import { barAt, barStart, clamp, compile, timingOf } from '~/model/song'
 import { isHeard, openDoc, renderingOf, setStudio, studio, useStudio, type Loop } from '~/studio/store'
 import { LevelTap, MasterTap } from './meters'
+import { AUDIO_PAUSED, requestPlaybackSession, resumePlayback } from './playback'
 
 export interface TransportState {
   playing: boolean
@@ -167,6 +168,8 @@ class Engine {
   private channelTaps: LevelTap[] = []
   private layerTaps: LevelTap[] = []
   private held = new Map<string, { release: () => void; voice?: LiveVoice }>()
+  /** Last key per finger while the audio graph starts, including a tap that has already ended. */
+  private pendingPointers = new Map<string, object>()
   private hands = new Map<string, Hand>()
   /** Where the pitch wheel stands, in cents. */
   private wheel = 0
@@ -213,11 +216,21 @@ class Engine {
     return entry?.alias ? this.map[entry.alias] : entry
   }
 
-  /** Create the audio graph. Browsers only let it sound after a click or a key. */
-  async start() {
+  private audioContext() {
+    return this.context ??= new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  }
+
+  /** Keep resume inside the tap, even when a worklet or a keyboard warm-up is still loading. */
+  private async start(retryOnLift = false) {
+    requestPlaybackSession()
+    await Promise.all([resumePlayback(this.audioContext(), retryOnLift), this.prepare()])
+    if (transport().error === AUDIO_PAUSED) setTransport({ error: null })
+  }
+
+  /** Import and sample warm-up need the graph but must not wait for permission to play. */
+  async prepare() {
+    const context = this.audioContext()
     this.starting ??= (async () => {
-      const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
-      this.context = context
       this.monitor = context.createGain()
       this.monitor.gain.value = transport().monitor
       this.monitor.connect(context.destination)
@@ -244,10 +257,28 @@ class Engine {
       this.auditions = new MusicMixer(context, this.notes, this.liveBank, hall)
     })().catch((error: unknown) => {
       this.starting = undefined
+      this.context = undefined
+      void context.close().catch(() => {})
       throw error
     })
     await this.starting
-    if (this.context!.state !== 'running') await this.context!.resume()
+    return context
+  }
+
+  /** Safari can report an interrupted context after app switching or a phone call. */
+  async foreground() {
+    const { playing, file } = transport()
+    const context = this.context
+    if (!context || (!playing && !file) || context.state === 'running') return
+    const token = this.token
+    try {
+      await resumePlayback(context)
+    } catch {
+      if (token !== this.token || file !== transport().file || document.hidden) return
+      if (playing) this.pause()
+      if (file) this.stopFile()
+      setTransport({ error: AUDIO_PAUSED })
+    }
   }
   private buildMixer() {
     this.mixer?.dispose()
@@ -972,8 +1003,19 @@ class Engine {
     let released = false
     const key: { release: () => void; voice?: LiveVoice } = { release: () => (released = true) }
     this.held.set(id, key)
-    await this.start()
-    if (pointer && this.held.get(id) !== key) return
+    const at = performance.now()
+    if (pointer) this.pendingPointers.set(id, key)
+    try {
+      await this.start(pointer || ring)
+      // Keep a short first tap, but never replay the keys a finger has already dragged past.
+      if (pointer && (this.pendingPointers.get(id) !== key || (released && performance.now() - at > 500))) return
+    } catch (error) {
+      if (this.held.get(id) === key) this.held.delete(id)
+      setTransport({ error: error instanceof Error ? error.message : AUDIO_PAUSED })
+      return
+    } finally {
+      if (pointer && this.pendingPointers.get(id) === key) this.pendingPointers.delete(id)
+    }
     const effects = this.liveFx(channel, fx)
     const name = effects.sample ?? channel.sample
     if (name && !this.instrument(name)?.zones?.length) return void this.held.delete(id)
@@ -1018,7 +1060,7 @@ class Engine {
   async warm(channel: SongChannel, keys: readonly number[], levels: readonly number[]) {
     // Before the first click the browser would refuse to run audio and say so.
     if (!channel.sample || !navigator.userActivation?.hasBeenActive || !this.instrument(channel.sample)?.zones?.length) return
-    await this.start()
+    await this.prepare()
     const zones = this.instrument(channel.sample)!.zones!
     const takes = zones.some((z, i) => zones.some((o, k) => k > i && o.root === z.root && o.min === z.min)) ? [1, 2] : [1]
     const { song } = this.handFor(channel, true)
