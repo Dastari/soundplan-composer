@@ -68,6 +68,24 @@ describe('rhythm', () => {
     expect(part.bars.map((b) => show(b[0]!.voices[0]!))).toEqual(['h r, q r, q C5', 'q ~C5, q r, h r'])
     expect(part.bars[0]![0]!.voices[0]!.events.at(-1)!.heads[0]!.to).toBe(true)
   })
+  it('does not open a tie when the downbeat takes the place of a short overlap', () => {
+    const s = song([[36, 'E3', 15], [48, 'G3', 3], [51, 'A3', 9]], { bars: 2, sample: 'riff' })
+    const part = score(s)
+    const xml = writeMusicXml({ title: 'Overlapping strokes', song: s }, [part], 0)
+    expect(xml).not.toContain('<tie')
+    expect(writeTextTab({ title: 'Riff', song: s }, part).match(/\d+/g)).toHaveLength(3)
+  })
+  it('does not revive an earlier note clipped by another attack before the bar line', () => {
+    const part = score(song([[72, 'E4', 30], [93, 'F4', 3], [102, 'G4', 6]], { bars: 2, per: 24 }))
+    expect(part.bars[1]![0]!.voices.flatMap((voice) => voice.events.flatMap((e) => e.heads.map((h) => h.letter)))).toEqual(['G'])
+  })
+  it('keeps a piano tie on its first stave even if the next chord moves the hand split', () => {
+    const part = score(song([[36, 'B3', 24], [36, 'C4', 12], [60, 'G5', 12]], { sample: 'grand', bars: 2 }), { staff: 'grand' })
+    const held = (bar: number) => part.bars[bar]!.map((staff) =>
+      staff.voices.flatMap((v) => v.events).flatMap((e) => e.heads).filter((h) => h.letter === 'B').map((h) => [h.from, h.to]))
+    expect(held(0)).toEqual([[[false, true]], []])
+    expect(held(1)).toEqual([[[true, false]], []])
+  })
   it('puts grace notes in front of the note they lean on', () => {
     const part = score(song([[10, 'B4', 2, 0.6, { grace: 1 }], [12, 'C5', 12]]))
     expect(part.bars[0]![0]!.voices[0]!.events[1]!.grace.map((h) => h.letter)).toEqual(['B'])
@@ -157,22 +175,29 @@ describe('every demo', () => {
         const part = partScore({ song: s, instruments: {} }, c, { signature, choice: {} })
         slowest = Math.max(slowest, performance.now() - from)
         const written = new Set<string>()
+        const ties = new Set<string>()
+        let barStart = 0
         const heads: [step: number, midi: number][] = []
         part.bars.forEach((staves, b) => {
-          for (const stave of staves)
+          for (const [staff, stave] of staves.entries())
             for (const voice of stave.voices) {
               let at = 0
               for (const e of voice.events) {
                 if (Math.abs(e.at - at) > 0.02) throw Error(`${file} channel ${c} bar ${b}: gap at ${at}`)
                 at += e.ticks
                 for (const h of [...e.heads, ...e.grace]) {
+                  const id = `${staff} ${h.key} ${h.midi}`
+                  if (h.from && !ties.delete(`${id} ${barStart + e.at}`)) throw Error(`${file} channel ${c} bar ${b} unmatched tie to ${id}`)
+                  if (h.to) ties.add(`${id} ${barStart + at}`)
                   written.add(h.key)
                   heads.push([bars[b]!.start + (e.at / 48) * s.stepsPerBeat, h.midi])
                 }
               }
               if (Math.abs(at - barTicks(bars[b]!.metre)) > 0.02) throw Error(`${file} channel ${c} bar ${b}: ${at} of ${barTicks(bars[b]!.metre)}`)
             }
+          barStart += barTicks(bars[b]!.metre)
         })
+        expect([...ties], `${file} channel ${c} open ties`).toEqual([])
         const missing = placedNotes(s, c).filter((n) => n.start < bars.at(-1)!.end && !written.has(n.key) && !heads.some(([step, midi]) => midi === n.midi && Math.abs(step - n.start) <= s.stepsPerBeat / 3))
         // Two notes of one pitch that land on one place of the grid are one note on paper.
         expect(missing.length, `${file} channel ${c}`).toBe(0)

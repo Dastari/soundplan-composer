@@ -354,6 +354,8 @@ interface Sound {
   from: number
   to: number
   head: Omit<Head, 'sign' | 'from' | 'to'>
+  /** Last written head if this sound reached a bar line and could continue. */
+  carry?: { at: number; staff: number; head: Head }
   feet: boolean
   grace: boolean
 }
@@ -402,7 +404,7 @@ function split(sounds: readonly Sound[], from: number, to: number): [Sound[], So
 }
 
 /** One voice of one bar, with rests between its notes. */
-function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, segments: readonly Segment[], metre: Metre): VoiceBar {
+function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, segments: readonly Segment[], metre: Metre, staff: number): VoiceBar {
   const total = barTicks(metre)
   if (!groups.length) return { events: [{ at: 0, ticks: total, value: 'w', dots: 0, heads: [], grace: [], whole: true }], tuplets: [] }
   // Notes and the gaps between them, in ticks from the start of the bar.
@@ -440,11 +442,14 @@ function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, s
       const last = i === pieces.length - 1
       events.push({
         ...{ ...value, grace: [], ...(tuplet === undefined ? {} : { tuplet }) },
-        heads: (span.group?.sounds ?? []).map((s) => ({
-          ...{ ...s.head, sign: null },
-          from: i > 0 || s.from < bar.from,
-          to: !last || (s.to > bar.to + 0.5 && span.end === total),
-        })),
+        heads: (span.group?.sounds ?? []).map((s) => {
+          // A new attack can cut short a held note in either bar. Join the
+          // heads only once the continuation actually has room in a voice.
+          const head = { ...s.head, sign: null, from: i > 0 || s.from < bar.from, to: !last }
+          if (i === 0 && s.carry) s.carry.head.to = true
+          if (last && s.to > bar.to + 0.5 && span.end === total) s.carry = { at: bar.to, staff, head }
+          return head
+        }),
       })
     })
   }
@@ -618,10 +623,10 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
 
   const written = bars.map((bar, b): StaveBar[] => {
     const span = { from: starts[b]!, to: starts[b]! + barTicks(bar.metre) }
-    const inBar = sounds.filter((s) => s.from < span.to && (s.to > span.from || s.from >= span.from))
+    const inBar = sounds.filter((s) => s.from < span.to && (s.from >= span.from || s.carry?.at === span.from))
     const divide = staves.length > 1 ? handSplit(inBar.map((s) => s.head.midi)) : 0
     return staves.map((stave, index) => {
-      const mine = staves.length > 1 ? inBar.filter((s) => (index === 0 ? s.head.midi >= divide : s.head.midi < divide)) : inBar
+      const mine = staves.length > 1 ? inBar.filter((s) => (s.carry?.staff ?? (s.head.midi >= divide ? 0 : 1)) === index) : inBar
       const main = mine.filter((s) => !s.grace)
       let voices: Sound[][]
       if (kind === 'drums') {
@@ -642,7 +647,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
         voices = split(main, span.from, span.to)
         if (!voices[1]!.length) voices = [voices[0]!]
       }
-      const result = voices.map((voice) => voiceBar(groupsOf(voice), span, segments[b]!, bar.metre))
+      const result = voices.map((voice) => voiceBar(groupsOf(voice), span, segments[b]!, bar.metre, index))
       for (const s of mine) {
         if (!s.grace || s.from < span.from) continue
         const target = result[0]!.events.find((e) => e.heads.length && span.from + e.at >= s.from - 0.5) ?? result[0]!.events.findLast((e) => e.heads.length)
