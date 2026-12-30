@@ -184,8 +184,20 @@ test('Finale opens on editable notes and plays both rhythm guitars from bar 25',
   const x = await lanes.evaluate((box) => (box.clientWidth - parseFloat(getComputedStyle(document.documentElement).fontSize)) * 24.5 / 54)
   await lanes.click({ position: { x, y: 8 } })
   await expect(page.locator('.display-place')).toHaveText(/^25\./)
+  // A busy layout can block the UI thread for more than half a second.
+  // Check the actual lead time given to Web Audio, independent of wall-clock speed.
+  const lead = await page.evaluateHandle(() => {
+    const state = { max: 0 }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...args) {
+      if (this.context instanceof AudioContext) state.max = Math.max(state.max, when - this.context.currentTime)
+      start.call(this, when, ...args)
+    }
+    return state
+  })
   const began = await seconds(page)
   await button(page, 'Play').click()
+  await expect.poll(() => lead.evaluate((s) => s.max), { timeout: 20_000 }).toBeGreaterThan(0.7)
   for (const part of ['Rhythm L', 'Rhythm R', 'Bass']) {
     const meter = page.locator('.arrange').getByRole('img', { name: part + ' level', exact: true })
     await expect.poll(() => meter.evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--level'))), { timeout: 20_000 }).toBeGreaterThan(0.05)
