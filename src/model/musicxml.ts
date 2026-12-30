@@ -1,7 +1,7 @@
 // The written score as MusicXML 4.0, for notation programs, and guitar parts as plain text tabs.
 import { openNames } from './frets'
 import { kitOf, padName } from './kit'
-import { barsOf, barTicks, dynamicsOf, Q, signatureAt, type Head, type NoteEvent, type PartScore, type Signatures, type StaffKind, type VoiceBar } from './notation'
+import { barsOf, barTicks, dynamicsOf, Q, signatureAt, type BarInfo, type Head, type NoteEvent, type PartScore, type Signatures, type StaffKind, type VoiceBar } from './notation'
 import { channelLabel, lookOf, soundName, type Doc } from './song'
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -66,6 +66,38 @@ function voiceXml(voice: VoiceBar, options: VoiceOptions) {
     .join('')
 }
 
+/** The score screen abbreviates tempo changes. Export the actual tempo map once,
+ * on the first part, using offsets so a change inside a bar never moves a voice. */
+function tempoDirections(song: Doc['song'], bars: readonly BarInfo[]) {
+  const directions = bars.map((): string[] => [])
+  let bar = 0
+  const add = (step: number, bpm: number, visible: boolean) => {
+    while (bar < bars.length && step >= bars[bar]!.end) bar++
+    const measure = bars[bar]
+    if (!measure) return
+    const at = ((step - measure.start) * Q) / song.stepsPerBeat
+    const offset = at ? `<offset sound="yes">${at}</offset>` : ''
+    const mark = Math.round(bpm * 100) / 100
+    directions[bar]!.push(visible
+      ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${mark}</per-minute></metronome></direction-type>${offset}<staff>1</staff><sound tempo="${bpm}"/></direction>`
+      : `<sound tempo="${bpm}">${offset}</sound>`)
+  }
+  let last = 0
+  let before = song.bpm
+  if (song.tempo?.[0]?.[0] !== 0) add(0, before, true)
+  for (const [step, bpm, curve] of song.tempo ?? []) {
+    // Like the MIDI writer, approximate ramps once per quarter note. Only
+    // their authored endpoints need a visible metronome.
+    if (curve === 'linear')
+      for (let at = last + song.stepsPerBeat; at < step; at += song.stepsPerBeat)
+        add(at, before + ((bpm - before) * (at - last)) / (step - last), false)
+    add(step, bpm, true)
+    last = step
+    before = bpm
+  }
+  return directions
+}
+
 function partName(doc: Pick<Doc, 'song'>, part: PartScore) {
   const source = doc.song.channels[part.channel]!
   const sample = source.sample ?? source.patch
@@ -75,6 +107,7 @@ function partName(doc: Pick<Doc, 'song'>, part: PartScore) {
 
 export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'> & Partial<Pick<Doc, 'instruments' | 'kits'>>, parts: readonly PartScore[], signature: Signatures): string {
   const bars = barsOf(doc.song)
+  const tempos = tempoDirections(doc.song, bars)
   const list = parts.map((p, i) => {
     const id = `P${i + 1}`
     const source = doc.song.channels[p.channel]!
@@ -131,7 +164,7 @@ export function writeMusicXml(doc: Pick<Doc, 'title' | 'song'> & Partial<Pick<Do
         out.push('</attributes>')
       }
       if (i === 0 && bar.section) out.push(`<direction placement="above"><direction-type><rehearsal>${escape(bar.section)}</rehearsal></direction-type><staff>1</staff></direction>`)
-      if (i === 0 && bar.bpm) out.push(`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bar.bpm}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${bar.bpm}"/></direction>`)
+      if (i === 0) out.push(...tempos[b]!)
       const mark = marks.get(b)
       if (mark) out.push(`<direction placement="below"><direction-type><dynamics><${mark}/></dynamics></direction-type><staff>1</staff></direction>`)
       const back = `<backup><duration>${barTicks(bar.metre)}</duration></backup>`

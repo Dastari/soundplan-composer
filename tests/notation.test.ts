@@ -210,6 +210,37 @@ describe('every demo', () => {
 describe('files', () => {
   const guitar = song([[0, 'E2', 12], [12, 'G2', 12], [24, 'A2', 24], [48, 'E2', 48], [48, 'B2', 48], [48, 'E3', 48]], { bars: 2, sample: 'riff' })
   const part = score(guitar, {}, 1)
+  it('writes a small tempo change at bar 23 with full playback precision and a short mark', () => {
+    const bpm = 98.46153846153847
+    const s = song([], { bars: 24, per: 96, more: { bpm: 110, tempo: [[0, 100], [8448, bpm]] } })
+    const xml = writeMusicXml({ title: 'Change', song: s }, [score(s)], 0)
+    const measures = xml.match(/<measure .*?<\/measure>/g)!
+    expect(xml.match(/<sound tempo=/g)).toHaveLength(2)
+    expect(measures[0]).toContain('<sound tempo="100"/>')
+    expect(measures[22]).toContain('<per-minute>98.46</per-minute>')
+    expect(measures[22]).toContain(`<sound tempo="${bpm}"/>`)
+    expect(measures[22]).not.toContain('<offset')
+  })
+  it('offsets mid-bar changes without advancing the voices or repeating them on every part', () => {
+    const base = song([[0, 'C4', 96], [384, 'G4', 96]], { bars: 2, per: 96, more: { meter: [[0, 4, 4], [1, 6, 8]] } })
+    const source = { ...base, channels: [base.channels[0]!, base.channels[0]!] }
+    const exportSong = (s: SongSource) => writeMusicXml({ title: 'Offset', song: s },
+      [score(s), partScore({ song: s, instruments: {} }, 1, { signature: 0, choice: {} })], 0)
+    const xml = exportSong({ ...source, tempo: [[385, 101.25], [480, 102]] })
+    expect(xml.match(/<sound tempo=/g)).toHaveLength(3)
+    expect(xml).toContain('<sound tempo="100"/>')
+    expect(xml).toContain('<offset sound="yes">0.5</offset><staff>1</staff><sound tempo="101.25"/>')
+    expect(xml).toContain('<offset sound="yes">48</offset><staff>1</staff><sound tempo="102"/>')
+    const withoutTempo = (score: string) => score.replace(/<direction placement="above">.*?<\/direction>/g, '')
+    expect(withoutTempo(xml)).toBe(withoutTempo(exportSong(source)))
+  })
+  it('samples a tempo ramp for playback without printing its intermediate values', () => {
+    const s = song([], { more: { tempo: [[24, 140, 'linear']] } })
+    const xml = writeMusicXml({ title: 'Ramp', song: s }, [score(s)], 0)
+    expect(xml.match(/<metronome>/g)).toHaveLength(2)
+    expect(xml).toContain('<sound tempo="120"><offset sound="yes">48</offset></sound>')
+    expect(xml).toContain('<offset sound="yes">96</offset><staff>1</staff><sound tempo="140"/>')
+  })
   it('writes MusicXML with a stave, a tab and its tuning', () => {
     const xml = writeMusicXml({ title: 'Riff & <roll>', song: guitar }, [part], 1)
     expect(xml).toContain('<work-title>Riff &amp; &lt;roll&gt;</work-title>')
