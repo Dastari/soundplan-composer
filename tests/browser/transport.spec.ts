@@ -160,9 +160,43 @@ test('View, Reset brings back the first view, and can be undone', async ({ studi
   await expect(pressed).toHaveText('Compose')
 })
 
+test('Finale opens on editable notes and plays both rhythm guitars from bar 25', async ({ studio: page }) => {
+  // Both titles match the search. Choose the exact title regardless of library order.
+  await page.getByRole('searchbox', { name: 'Find a demo' }).or(page.getByRole('textbox', { name: 'Find a demo' })).fill('Finale')
+  const titles = page.locator('.browser-row .browser-title')
+  await expect(titles.filter({ hasText: /^Finale, original mix$/ })).toBeVisible()
+  await titles.filter({ hasText: /^Finale$/ }).click()
+  await expect(page.locator('.browser-row[data-selected] .browser-title')).toHaveText('Finale')
+  await expect(page.locator('.studio-title')).toHaveValue('Finale')
+  const parts = page.locator('.arrange-name')
+  await expect(parts).toHaveText([
+    'Grand', 'Rhythm L', 'Rhythm R', 'Lead', 'Bass', 'Strings', 'Cellos',
+    'Kick', 'Snare', 'Toms', 'Hats', 'Cymbals', 'Lead R', 'Violas',
+  ])
+  await expect(parts.first()).toHaveAttribute('aria-pressed', 'true')
+  const source = page.locator('.transport-source')
+  await expect(source.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  for (const name of ['Recording', 'Both']) await expect(source.getByRole('button', { name, exact: true })).toBeDisabled()
+
+  // The ruler fits the 54 bars into the viewport with one rem of padding at the end.
+  const lanes = page.locator('.arrange .lanes')
+  const x = await lanes.evaluate((box) => (box.clientWidth - parseFloat(getComputedStyle(document.documentElement).fontSize)) * 24.5 / 54)
+  await lanes.click({ position: { x, y: 8 } })
+  await expect(page.locator('.display-place')).toHaveText(/^25\./)
+  const began = await seconds(page)
+  await button(page, 'Play').click()
+  for (const part of ['Rhythm L', 'Rhythm R', 'Bass']) {
+    const meter = page.locator('.arrange').getByRole('img', { name: part + ' level', exact: true })
+    await expect.poll(() => meter.evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--level'))), { timeout: 20_000 }).toBeGreaterThan(0.05)
+  }
+  await expect.poll(() => seconds(page)).toBeGreaterThan(began + 0.5)
+  await expect(page.locator('.studio-status')).toContainText('No problems')
+  await button(page, 'Stop').click()
+})
+
 test('a solo silences everything else, also a recording, and is heard whatever plays', async ({ studio: page }) => {
   // It opens playing its recording, with the notes of the same music beside it from bar 23.
-  await demo(page, 'Finale')
+  await demo(page, 'Finale, original mix')
   const level = (name: string) => () => page.locator('.arrange').getByRole('img', { name: new RegExp(`^${name}\\b.* level$`) }).first().evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--level')) || 0)
   // Picked and Riff both play from here for half a minute.
   await page.locator('.arrange .lanes').click({ position: { x: 390, y: 8 } })
@@ -198,7 +232,7 @@ test('a solo silences everything else, also a recording, and is heard whatever p
 })
 
 test('a clip of a recorded layer plays by itself, from the button or from a place in it', async ({ studio: page }) => {
-  await demo(page, 'Finale')
+  await demo(page, 'Finale, original mix')
   await workspace(page, 'Perform')
   await page.getByRole('tab', { name: 'Recordings' }).click()
   await page.getByRole('button', { name: /^Clip 2,/ }).click()

@@ -2,7 +2,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { SampleBank } from 'soundplan'
 import type { InstrumentMap, SongSource } from 'soundplan'
-import { assetOf, bankFiles, bankInstruments, site, urlOf } from './files'
+import { assetOf, bankFiles, bankInstruments, peaksOf, site, urlOf } from './files'
 import { compile, looksOf, plainSong, slug, withLooks, type Doc, type Look } from './song'
 
 /** The instruments a score plays, with the ones their aliases and releases lead to. */
@@ -28,12 +28,12 @@ export function usedSamples(doc: Doc): Set<string> {
   return new SampleBank({ ...bankInstruments, ...doc.instruments }).files(song)
 }
 /** The editor keeps every custom zone, even those no current note selects.
- * Only bring along available imports belonging to those instruments. Old
+ * Include local imports and takes the demo supplied with a waveform. Old
  * playback bundles can refer to takes they never supplied. */
 export function projectTakes(doc: Doc): Set<string> {
   const files = new Set<string>()
   for (const instrument of Object.values(doc.instruments))
-    for (const zone of instrument.zones ?? []) if (assetOf(zone.file)) files.add(zone.file)
+    for (const zone of instrument.zones ?? []) if (assetOf(zone.file) || peaksOf(zone.file)) files.add(zone.file)
   return files
 }
 const usedPhrases = (song: SongSource) =>

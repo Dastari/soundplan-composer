@@ -1,12 +1,12 @@
 // Opening, saving and importing projects.
 import { toast } from 'glass-ux/toast'
-import type { InstrumentMap, SongSource } from 'soundplan'
+import { readJson } from '~/model/bundle'
 import { create } from 'zustand'
 import {
   addAsset, assetOf, bankFiles, decodePeaks, encodePeaks, filesOf, forgetAsset, loadBank, loadDemos, measurePeaks, restoreKitFiles, newId, peaksOf, setPeaks, site,
   type Asset, type DemoInfo,
 } from '~/model/files'
-import { blankSong, slug, type Doc } from '~/model/song'
+import { blankSong, slug, withLooks, type Look } from '~/model/song'
 import { deleteAsset, deleteProject, listProjects, readAssets, readProject, writeAsset, writeProject, type ProjectSummary } from '~/model/storage'
 import { openDoc, setStudio, studio, useStudio } from './store'
 import { engine } from '~/audio/engine'
@@ -33,8 +33,7 @@ const remember = (id: string) => {
 
 interface DemoFile {
   title: string
-  song: SongSource
-  instruments: InstrumentMap
+  looks?: (Look | null)[]
   peaks: Record<string, string>
 }
 export async function readDemo(id: string) {
@@ -42,7 +41,8 @@ export async function readDemo(id: string) {
   if (!response.ok) throw Error('Could not load the demo')
   const demo = (await response.json()) as DemoFile
   for (const [file, text] of Object.entries(demo.peaks)) setPeaks(file, decodePeaks(text))
-  const doc: Doc = { title: demo.title, song: demo.song, instruments: demo.instruments, conditions: [] }
+  const doc = readJson(demo, demo.title)
+  doc.song = withLooks(doc.song, demo.looks)
   return doc
 }
 export async function openDemo(id: string) {

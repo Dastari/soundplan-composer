@@ -65,8 +65,21 @@
   "sections": 0
  },
  {
-  "id": "soundplan-06-theme-finale-v02b",
+  "id": "soundplan-finale-foundry-29",
   "title": "Finale",
+  "group": "Themes",
+  "source": "Soundplan · Foundry 29",
+  "bpm": 100,
+  "bars": 54,
+  "seconds": 130.8,
+  "notes": 2372,
+  "channels": 14,
+  "layers": 0,
+  "sections": 0
+ },
+ {
+  "id": "soundplan-06-theme-finale-v02b",
+  "title": "Finale, original mix",
   "group": "Themes",
   "source": "Soundplan",
   "bpm": 100,

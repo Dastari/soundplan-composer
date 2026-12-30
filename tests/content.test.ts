@@ -1,4 +1,7 @@
 // Everything that ships must open without a complaint.
+import { createHash } from 'node:crypto'
+import { compileSong } from 'soundplan'
+import { projectTakes } from '../src/model/bundle'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { bankFiles, bankInstruments, decodePeaks, filesOf, loadBank, setPeaks, type DemoInfo } from '../src/model/files'
@@ -36,4 +39,25 @@ describe.each(demos)('$title ($id)', ({ id }) => {
     expect(problems).toEqual([])
     expect(lost).toEqual([])
   })
+})
+
+it('ships the editable Finale before the mix, including its unused takes and kit', () => {
+  const entries = demos.filter((d) => d.title.startsWith('Finale'))
+  expect(entries.map((d) => d.title)).toEqual(['Finale', 'Finale, original mix'])
+  const entry = entries[0]!
+  const doc = read<Doc & { peaks: Record<string, string> }>(`demos/${entry.id}.json`)
+  expect(doc.song.recording).toBeUndefined()
+  expect(doc.kits?.['Foundry Kit']?.[36]).toBe('Kick')
+  expect(doc.notation?.staves?.[1]?.tuning).toBe('dropD')
+  const score = compileSong(doc.song)
+  expect(score.notes).toHaveLength(2372)
+  expect(score.lengthSeconds).toBeCloseTo(130.8)
+  expect(entry).toMatchObject({ channels: 14, bars: 54, layers: 0, notes: score.notes.length })
+  const credits = new Map(read<{ file: string; sha256: string }[]>('demos/ledger.json').map((r) => [r.file, r.sha256]))
+  for (const [file, text] of Object.entries(doc.peaks)) {
+    setPeaks(file, decodePeaks(text))
+    expect(createHash('sha256').update(readFileSync('public/demos/audio/' + file)).digest('hex')).toBe(credits.get(file))
+  }
+  expect(projectTakes(doc)).toEqual(new Set(Object.keys(doc.peaks)))
+  expect(projectTakes(doc).size).toBe(282)
 })
