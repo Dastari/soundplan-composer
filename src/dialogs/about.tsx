@@ -1,6 +1,9 @@
 import { Button } from 'glass-ux/button'
 import { Dialog } from 'glass-ux/dialog'
 import { useEffect, useState } from 'react'
+import dspNotice from 'soundplan/dsp/NOTICE?raw'
+import { version as soundplanVersion } from '../../node_modules/soundplan/package.json'
+import { version } from '../../package.json'
 import digitsLicence from '~/assets/dseg/LICENSE.txt?url'
 import { site } from '~/model/files'
 
@@ -28,6 +31,7 @@ export function AboutDialog() {
     <Dialog.Popup size="md">
       <Dialog.Header title="Samples and rights" />
       <Dialog.Body>
+        <p className="device-note">Soundplan Composer {version} · Soundplan {soundplanVersion}</p>
         <table className="rights">
           <thead>
             <tr>
@@ -88,6 +92,10 @@ export function AboutDialog() {
             </tr>
           </tbody>
         </table>
+        <details>
+          <summary>NAM re-amping · MIT licence and credits</summary>
+          <pre className="code">{dspNotice}</pre>
+        </details>
         <p className="device-note">A bundle you export carries the ledger entry of every sample in it.</p>
       </Dialog.Body>
       <Dialog.Footer>

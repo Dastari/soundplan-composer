@@ -8,6 +8,7 @@ The code is MIT. The files below are not all under that licence.
 | Drum kit, cut from VCSL | `public/bank` | CC0 1.0 |
 | Generated guitar, effect and layer recordings, and the song recordings | `public/bank`, `public/demos/audio` | Made with OpenAI Sound for these projects. No separate licence is stated |
 | Demo scores | `public/demos` | MIT, with Soundplan |
+| Soundplan DSP and nam-rs | Soundplan dependency | MIT. **Help → Samples and rights → NAM re-amping** contains the notice and licence. No amp captures are bundled. |
 | VexFlow | dependency | MIT |
 | Bravura and Academico fonts | inside VexFlow | SIL Open Font License 1.1 |
 | DSEG7 Classic font, by keshikan | `src/assets/dseg` | SIL Open Font License 1.1, in the same folder |

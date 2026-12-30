@@ -45,6 +45,19 @@ describe('rhythm', () => {
     const rows: Row[] = [[1, 'C5', 40], [50, 'D5', 40], [97, 'E5', 20], [119, 'F5', 22], [146, 'G5', 44]]
     expect(line(rows, { per: 48 })).toEqual(['q C5, q D5, 8 E5, 8 F5, q G5'])
   })
+  it('keeps repeated strokes across a beat or bar line when choosing the grid automatically', () => {
+    const s = song([[87, 'E2', 5], [97, 'E2', 11], [375, 'E2', 5], [385, 'E2', 11]], { per: 96, bars: 2, sample: 'riff' })
+    const part = score(s)
+    expect(writeTextTab({ title: 'Fast', song: s }, part).match(/0/g)).toHaveLength(4)
+    for (const bar of part.bars) for (const voice of bar[0]!.voices)
+      expect(voice.events.reduce((n, e) => n + e.ticks, 0)).toBe(192)
+    const coarse = partScore({ song: s, instruments: {} }, 0, { signature: 0, choice: {}, finest: 16 })
+    expect(writeTextTab({ title: 'Fast', song: s }, coarse).match(/0/g)).toHaveLength(2)
+  })
+  it('still groups a loose chord of different pitches', () => {
+    const part = score(song([[87, 'E2', 24], [97, 'B2', 24]], { per: 96 }))
+    expect(part.bars[0]![0]!.voices[0]!.events.find((e) => e.heads.length)?.heads).toHaveLength(2)
+  })
   it('groups 6/8 in threes', () => {
     const rows: Row[] = [[0, 'C5', 6], [6, 'D5', 6], [12, 'E5', 6], [18, 'F5', 18]]
     expect(line(rows, { more: { meter: [[0, 6, 8]] } })).toEqual(['8 C5, 8 D5, 8 E5, q. F5'])
@@ -54,6 +67,24 @@ describe('rhythm', () => {
     const part = score(s)
     expect(part.bars.map((b) => show(b[0]!.voices[0]!))).toEqual(['h r, q r, q C5', 'q ~C5, q r, h r'])
     expect(part.bars[0]![0]!.voices[0]!.events.at(-1)!.heads[0]!.to).toBe(true)
+  })
+  it('does not open a tie when the downbeat takes the place of a short overlap', () => {
+    const s = song([[36, 'E3', 15], [48, 'G3', 3], [51, 'A3', 9]], { bars: 2, sample: 'riff' })
+    const part = score(s)
+    const xml = writeMusicXml({ title: 'Overlapping strokes', song: s }, [part], 0)
+    expect(xml).not.toContain('<tie')
+    expect(writeTextTab({ title: 'Riff', song: s }, part).match(/\d+/g)).toHaveLength(3)
+  })
+  it('does not revive an earlier note clipped by another attack before the bar line', () => {
+    const part = score(song([[72, 'E4', 30], [93, 'F4', 3], [102, 'G4', 6]], { bars: 2, per: 24 }))
+    expect(part.bars[1]![0]!.voices.flatMap((voice) => voice.events.flatMap((e) => e.heads.map((h) => h.letter)))).toEqual(['G'])
+  })
+  it('keeps a piano tie on its first stave even if the next chord moves the hand split', () => {
+    const part = score(song([[36, 'B3', 24], [36, 'C4', 12], [60, 'G5', 12]], { sample: 'grand', bars: 2 }), { staff: 'grand' })
+    const held = (bar: number) => part.bars[bar]!.map((staff) =>
+      staff.voices.flatMap((v) => v.events).flatMap((e) => e.heads).filter((h) => h.letter === 'B').map((h) => [h.from, h.to]))
+    expect(held(0)).toEqual([[[false, true]], []])
+    expect(held(1)).toEqual([[[true, false]], []])
   })
   it('puts grace notes in front of the note they lean on', () => {
     const part = score(song([[10, 'B4', 2, 0.6, { grace: 1 }], [12, 'C5', 12]]))
@@ -144,22 +175,29 @@ describe('every demo', () => {
         const part = partScore({ song: s, instruments: {} }, c, { signature, choice: {} })
         slowest = Math.max(slowest, performance.now() - from)
         const written = new Set<string>()
+        const ties = new Set<string>()
+        let barStart = 0
         const heads: [step: number, midi: number][] = []
         part.bars.forEach((staves, b) => {
-          for (const stave of staves)
+          for (const [staff, stave] of staves.entries())
             for (const voice of stave.voices) {
               let at = 0
               for (const e of voice.events) {
                 if (Math.abs(e.at - at) > 0.02) throw Error(`${file} channel ${c} bar ${b}: gap at ${at}`)
                 at += e.ticks
                 for (const h of [...e.heads, ...e.grace]) {
+                  const id = `${staff} ${h.key} ${h.midi}`
+                  if (h.from && !ties.delete(`${id} ${barStart + e.at}`)) throw Error(`${file} channel ${c} bar ${b} unmatched tie to ${id}`)
+                  if (h.to) ties.add(`${id} ${barStart + at}`)
                   written.add(h.key)
                   heads.push([bars[b]!.start + (e.at / 48) * s.stepsPerBeat, h.midi])
                 }
               }
               if (Math.abs(at - barTicks(bars[b]!.metre)) > 0.02) throw Error(`${file} channel ${c} bar ${b}: ${at} of ${barTicks(bars[b]!.metre)}`)
             }
+          barStart += barTicks(bars[b]!.metre)
         })
+        expect([...ties], `${file} channel ${c} open ties`).toEqual([])
         const missing = placedNotes(s, c).filter((n) => n.start < bars.at(-1)!.end && !written.has(n.key) && !heads.some(([step, midi]) => midi === n.midi && Math.abs(step - n.start) <= s.stepsPerBeat / 3))
         // Two notes of one pitch that land on one place of the grid are one note on paper.
         expect(missing.length, `${file} channel ${c}`).toBe(0)
@@ -172,6 +210,37 @@ describe('every demo', () => {
 describe('files', () => {
   const guitar = song([[0, 'E2', 12], [12, 'G2', 12], [24, 'A2', 24], [48, 'E2', 48], [48, 'B2', 48], [48, 'E3', 48]], { bars: 2, sample: 'riff' })
   const part = score(guitar, {}, 1)
+  it('writes a small tempo change at bar 23 with full playback precision and a short mark', () => {
+    const bpm = 98.46153846153847
+    const s = song([], { bars: 24, per: 96, more: { bpm: 110, tempo: [[0, 100], [8448, bpm]] } })
+    const xml = writeMusicXml({ title: 'Change', song: s }, [score(s)], 0)
+    const measures = xml.match(/<measure .*?<\/measure>/g)!
+    expect(xml.match(/<sound tempo=/g)).toHaveLength(2)
+    expect(measures[0]).toContain('<sound tempo="100"/>')
+    expect(measures[22]).toContain('<per-minute>98.46</per-minute>')
+    expect(measures[22]).toContain(`<sound tempo="${bpm}"/>`)
+    expect(measures[22]).not.toContain('<offset')
+  })
+  it('offsets mid-bar changes without advancing the voices or repeating them on every part', () => {
+    const base = song([[0, 'C4', 96], [384, 'G4', 96]], { bars: 2, per: 96, more: { meter: [[0, 4, 4], [1, 6, 8]] } })
+    const source = { ...base, channels: [base.channels[0]!, base.channels[0]!] }
+    const exportSong = (s: SongSource) => writeMusicXml({ title: 'Offset', song: s },
+      [score(s), partScore({ song: s, instruments: {} }, 1, { signature: 0, choice: {} })], 0)
+    const xml = exportSong({ ...source, tempo: [[385, 101.25], [480, 102]] })
+    expect(xml.match(/<sound tempo=/g)).toHaveLength(3)
+    expect(xml).toContain('<sound tempo="100"/>')
+    expect(xml).toContain('<offset sound="yes">0.5</offset><staff>1</staff><sound tempo="101.25"/>')
+    expect(xml).toContain('<offset sound="yes">48</offset><staff>1</staff><sound tempo="102"/>')
+    const withoutTempo = (score: string) => score.replace(/<direction placement="above">.*?<\/direction>/g, '')
+    expect(withoutTempo(xml)).toBe(withoutTempo(exportSong(source)))
+  })
+  it('samples a tempo ramp for playback without printing its intermediate values', () => {
+    const s = song([], { more: { tempo: [[24, 140, 'linear']] } })
+    const xml = writeMusicXml({ title: 'Ramp', song: s }, [score(s)], 0)
+    expect(xml.match(/<metronome>/g)).toHaveLength(2)
+    expect(xml).toContain('<sound tempo="120"><offset sound="yes">48</offset></sound>')
+    expect(xml).toContain('<offset sound="yes">96</offset><staff>1</staff><sound tempo="140"/>')
+  })
   it('writes MusicXML with a stave, a tab and its tuning', () => {
     const xml = writeMusicXml({ title: 'Riff & <roll>', song: guitar }, [part], 1)
     expect(xml).toContain('<work-title>Riff &amp; &lt;roll&gt;</work-title>')
@@ -187,6 +256,47 @@ describe('files', () => {
       else open.push(tag!)
     }
     expect(open).toEqual([])
+  })
+  it('retains the kit pad for every MusicXML drum stroke, including repeats', () => {
+    const s = song([[0, 'C2', 3], [0, 'F#2', 3], [12, 'D2', 3], [375, 'C2', 4], [385, 'C2', 4]], { sample: 'drumKit', per: 96, bars: 2 })
+    const xml = writeMusicXml({ title: 'Kit', song: s }, [score(s)], 0)
+    expect(xml.match(/<midi-channel>10<\/midi-channel>/g)).toHaveLength(3)
+    expect(xml.match(/<instrument id="P1-D36"\/>/g)).toHaveLength(3)
+    for (const [key, label] of [[36, 'Kick'], [38, 'Snare'], [42, 'Closed hat']] as const) {
+      expect(xml).toContain(`<score-instrument id="P1-D${key}"><instrument-name>${label}</instrument-name>`)
+      expect(xml).toContain(`<midi-instrument id="P1-D${key}"><midi-channel>10</midi-channel><midi-unpitched>${key + 1}</midi-unpitched>`)
+      expect(xml).toContain(`<instrument id="P1-D${key}"/>`)
+    }
+  })
+  it('distinguishes a pitched kick from the same note in a custom kit', () => {
+    const s = song([[0, 'C4', 12]], { sample: 'kick' })
+    const xml = writeMusicXml({ title: 'Kick', song: s }, [score(s)], 0)
+    expect(xml).toContain('<instrument id="P1-D36"/>')
+    const doc = { title: 'Kit', song: s, kits: { kick: { 60: 'Pop & click' } }, instruments: { kick: { attack: 0, release: 0.1, zones: [] } } }
+    const custom = writeMusicXml(doc, [partScore(doc, 0, { signature: 0, choice: {} })], 0)
+    expect(custom).toContain('<score-instrument id="P1-D60"><instrument-name>Pop &amp; click</instrument-name>')
+    expect(custom).toContain('<instrument id="P1-D60"/>')
+  })
+  it('distinguishes two parts of the same instrument in the score and tab', () => {
+    const s = { ...guitar, channels: [guitar.channels[0]!, { ...guitar.channels[0]!, label: 'Lead & rhythm' }] }
+    const second = partScore({ song: s, instruments: {} }, 1, { signature: 1, choice: {} })
+    const doc = { title: 'Duet', song: s }
+    const xml = writeMusicXml(doc, [part, second], 1)
+    expect(xml).toContain('<part-name>Riff 1</part-name>')
+    expect(xml).toContain('<part-name>Lead &amp; rhythm</part-name>')
+    expect(writeTextTab(doc, second)).toContain('Lead & rhythm, Standard')
+  })
+  it('writes consecutive frets in attack order even when they snap to the same time', () => {
+    const s = song([[87, 'E2', 6], [97, 'G2', 6]], { sample: 'riff', per: 96 })
+    const part = score(s)
+    expect(part.bars[0]![0]!.voices[0]!.events.find((e) => e.heads.length)?.heads).toHaveLength(2)
+    expect(writeTextTab({ title: 'Quick', song: s }, part)).toContain('E|-0-3-')
+  })
+  it('places grace frets before the main stroke and skips tied continuations', () => {
+    const s = song([[33, 'F#2', 2, 0.7, { grace: 1 }], [36, 'G2', 24]], { sample: 'riff', bars: 2 })
+    const text = writeTextTab({ title: 'Pickup', song: s }, score(s))
+    expect(text).toContain('E|-(2)-3-')
+    expect(text.match(/\d+/g)).toEqual(['2', '3'])
   })
   it('writes a text tab', () => {
     expect(writeTextTab({ title: 'Riff', song: guitar }, part).split('\n').slice(0, 9)).toEqual([

@@ -57,6 +57,14 @@ The server only sends files. Projects and imported audio stay in the browser's o
 
 ![Guitar tab](docs/score.png)
 
+## Write a guitar part
+
+Choose **Channel → Add guitar, bass or kick** at the tracker cursor. Enter frets from the lowest string up, separated by spaces. In Drop D, `2 2 2` gives E2, B2 and E3. Use `x` to skip a string. Reverse the pick for an upstroke and choose how many tracker steps separate the strings. A rake of zero plays them together. All strings stop together.
+
+The studio generates a dry sample for each pitch. The channel holds the amp, cabinet and other inserts. Choose **Use current channel** to put new string sounds on an existing sampled part without changing its other notes or its rig. The new stroke must fit its pattern. Tab is fingered automatically from the pitches and tuning. Save a **Bundle** to take the samples and notation with the score.
+
+**File → Re-amp with NAM** works separately from the channel inserts. Pick a compatible Linear, LSTM or WaveNet model up to 1 MiB and a mono or stereo WAV or MP3. The browser decodes the take at the model rate and processes it locally. No model is bundled. Lower the output gain if the result clips. Download the result as WAV or MP3 and import it if you want it in a project. MP3 output supports 32, 44.1 and 48 kHz.
+
 ## Work on it
 
 ```sh
