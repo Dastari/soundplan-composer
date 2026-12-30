@@ -30,13 +30,23 @@ const PEAKS_PER_SECOND = 40
 const root = resolve(import.meta.dirname, '..')
 const bankDir = join(root, 'public/bank')
 const demoDir = join(root, 'public/demos')
-for (const dir of [bankDir, demoDir]) {
-  await rm(dir, { recursive: true, force: true })
-  await mkdir(dir, { recursive: true })
-}
-await mkdir(join(demoDir, 'audio'))
-
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
+
+// The editable performance lives in this repository. Only the legacy mix
+// comes from Soundplan's examples. Keep the local project and its takes
+// when refreshing the generated scores, bank and clips.
+const finale = 'soundplan-finale-foundry-29'
+const project = await json(join(demoDir, finale + '.json'))
+const takes = new Set(Object.keys(project.peaks))
+const audioLedger = (await json(join(demoDir, 'ledger.json'))).filter((e) => takes.has(e.file))
+if (audioLedger.length !== takes.size) throw Error('Missing Finale sample credits')
+await rm(bankDir, { recursive: true, force: true })
+await mkdir(bankDir, { recursive: true })
+for (const file of await readdir(demoDir))
+  if (file.endsWith('.json') && file !== finale + '.json' && file !== 'ledger.json' && file !== 'index.json') await rm(join(demoDir, file))
+for (const file of await readdir(join(demoDir, 'audio')))
+  if (!takes.has(file)) await rm(join(demoDir, 'audio', file))
+
 const sha = (data) => createHash('sha256').update(data).digest('hex')
 async function pool(items, work) {
   const queue = [...items]
@@ -149,7 +159,6 @@ function peaks(pcm) {
 
 const byHash = new Map() // source hash -> public file name
 const clipPeaks = {}
-const audioLedger = []
 const rights = {
   author: 'OpenAI Sound',
   licence: 'Generated project output, no separate licence',
@@ -182,7 +191,7 @@ const TITLES = {
   '03-theme-development': ['Theme development', 'Piano and story'],
   '04-deep-space': ['Deep space', 'Piano and story'],
   '05-space-combat': ['Space combat', 'Combat'],
-  '06-theme-finale-v02b': ['Finale', 'Themes'],
+  '06-theme-finale-v02b': ['Finale, original mix', 'Themes'],
   '07-main-theme': ['Main theme', 'Themes'],
   '10-scifi-a-vast': ['Vast', 'Synth'],
   '11-scifi-b-pulse': ['Pulse', 'Adaptive'],
@@ -361,6 +370,14 @@ for (const { song, instruments: own, ...meta } of demos) {
     ...Object.values(song.stingers ?? {}).map((s) => s.file),
     ...Object.values(own ?? {}).flatMap((i) => (i.zones ?? []).map((z) => z.file)),
   ])
+  if (meta.id === 'soundplan-06-theme-finale-v02b') {
+    const score = compileSong(project.song)
+    index.push({
+      id: finale, title: project.title, group: meta.group, source: 'Soundplan · Foundry 29',
+      bpm: project.song.bpm, bars: project.song.loopBars, seconds: Math.round(score.lengthSeconds * 10) / 10,
+      notes: score.notes.length, channels: project.song.channels.length, layers: 0, sections: 0,
+    })
+  }
   await writeFile(
     join(demoDir, meta.id + '.json'),
     JSON.stringify({

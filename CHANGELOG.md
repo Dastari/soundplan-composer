@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- **Themes → Finale** opens the editable Foundry 29 performance, with 14 channels and no recording layer. **Finale, original mix** keeps the earlier version available.
+- Demos retain their channel labels, drum pad names, tuning and score settings. Exporting a bundle includes unused demo takes when requested.
+
 ## 0.3.0
 
 - Updated the engine to Soundplan 0.20.0.
