@@ -42,18 +42,92 @@ interface MidiNote {
   end: number
   midi: number
   velocity: number
+  /** Wheel samples local to this note, before choosing the import grid. */
+  bends?: [fraction: number, cents: number][]
 }
 interface MidiPart {
   name: string
   channel: number
-  program: number
+  program: number | undefined
   notes: MidiNote[]
+}
+
+type PitchEvent = { tick: number } & ({ wheel: number } | { cc: number; value: number })
+
+/** Decode the channel wheel in cents. RPN 0,0 sets sensitivity in semitones
+ * and cents. Data entry for another parameter must not change the range. */
+function wheelPoints(events: PitchEvent[]) {
+  const points: { tick: number; cents: number }[] = []
+  let wheel = 0
+  let semitones = 2
+  let fine = 0
+  let msb = 127
+  let lsb = 127
+  for (const event of events.sort((a, b) => a.tick - b.tick)) {
+    if ('wheel' in event) wheel = event.wheel
+    else {
+      const { cc, value } = event
+      if (cc === 121) {
+        // Reset All Controllers centres the wheel and clears the selection.
+        wheel = 0
+        msb = lsb = 127
+      } else if (cc === 101 || cc === 100 || cc === 99 || cc === 98) {
+        if (cc === 101) msb = value
+        else if (cc === 100) lsb = value
+        else msb = lsb = 127 // NRPN
+        continue
+      } else {
+        if (msb !== 0 || lsb !== 0) continue
+        if (cc === 6) semitones = value
+        else if (cc === 38) fine = value
+        if (!wheel) continue
+      }
+    }
+    // Soundplan pitch curves span one octave in either direction.
+    const cents = clamp((wheel * (semitones * 100 + fine)) / 8192, -1200, 1200)
+    if (points.at(-1)?.tick === event.tick) points.pop()
+    points.push({ tick: event.tick, cents })
+  }
+  return points
+}
+
+/** Assign wheel changes only to isolated gates. The wheel at note-on can
+ * precede the key, and a reset at note-off belongs to the next gate. */
+function readBends(notes: MidiNote[], events: PitchEvent[]) {
+  const points = wheelPoints(events)
+  if (!points.some((p) => p.cents)) return
+  let cursor = 0
+  let busyUntil = -1
+  for (const [i, note] of notes.entries()) {
+    const previousEnd = busyUntil
+    busyUntil = Math.max(busyUntil, note.end)
+    if (note.end <= note.tick || note.tick < previousEnd || note.end > (notes[i + 1]?.tick ?? Infinity)) continue
+    while (cursor < points.length && points[cursor]!.tick <= note.tick) cursor++
+    const start = points[cursor - 1]
+    const bends: [number, number][] = [[0, start?.cents ?? 0]]
+    let previous = note.tick
+    const span = note.end - note.tick
+    while (cursor < points.length && points[cursor]!.tick < note.end) {
+      const { tick, cents } = points[cursor++]!
+      // MIDI holds a wheel value until the next message. Limit the ramp
+      // between two values to the last tick so a late bend starts on time.
+      const held = bends.at(-1)![1]
+      if (tick > previous + 1 && cents !== held) bends.push([(tick - 1 - note.tick) / span, held])
+      bends.push([(tick - note.tick) / span, cents])
+      previous = tick
+    }
+    if (bends.length > 1 || start?.cents || (start?.tick === note.tick && previousEnd !== note.tick)) note.bends = bends
+  }
 }
 
 /** The bundled instrument closest to a General MIDI program. */
 function soundFor(part: MidiPart): Pick<SongChannel, 'sample' | 'patch'> {
-  const p = part.program
+  const p = part.program ?? 0
   if (part.channel === 9) return { sample: DRUM_KIT, patch: 'pluck' } // The kit has the same keys.
+  // Composer writes the sample name as the track label without a program.
+  // Keep a bent riff or direct guitar take on guitar unless MIDI says otherwise.
+  if (part.program === undefined && /^(?:riff|.*\b(?:riff|guitar) di)$/i.test(part.name) && part.notes.some((n) => n.bends))
+    return { sample: 'riff', patch: 'pluck' }
   if (p < 8) return { sample: 'grand', patch: 'pluck' }
   if (p < 24) return { patch: 'fm' }
   if (p === 24 || p === 25) return { sample: 'fingerNylon', patch: 'pluck' }
@@ -76,7 +150,6 @@ export interface MidiOptions {
   stepsPerBeat?: number
 }
 export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions = {}): SongSource {
-  const { stepsPerBeat = 24 } = options
   const file = new Reader(new DataView(bytes))
   if (file.left < 14 || file.text(4) !== 'MThd') throw Error('This is not a MIDI file')
   const header = file.long()
@@ -89,6 +162,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
   const meters: { tick: number; beats: number; unit: number }[] = []
   const signatures: { tick: number; tonic: number; minor: boolean }[] = []
   const parts: MidiPart[] = []
+  const pitch: PitchEvent[][] = Array.from({ length: 16 }, () => [])
   for (let t = 0; t < tracks && file.left >= 8; t++) {
     const kind = file.text(4)
     const end = file.long() + file.at
@@ -101,7 +175,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     let label = ''
     const mine = new Map<number, MidiPart>()
     const open = new Map<number, MidiNote[]>()
-    const programs = new Array<number>(16).fill(0)
+    const programs: number[] = []
     while (file.at < end) {
       tick += file.variable()
       let b = file.byte()
@@ -132,11 +206,14 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
       const one = file.byte()
       const two = command === 0xc || command === 0xd ? 0 : file.byte()
       if (command === 0xc) programs[channel] = one
+      if (command === 0xe) pitch[channel]!.push({ tick, wheel: (two << 7) + one - 8192 })
+      if (command === 0xb && [6, 38, 98, 99, 100, 101, 121].includes(one))
+        pitch[channel]!.push({ tick, cc: one, value: two })
       const id = channel * 128 + one
       if (command === 9 && two > 0) {
         let part = mine.get(channel)
         if (!part) {
-          part = { name: label, channel, program: programs[channel]!, notes: [] }
+          part = { name: label, channel, program: programs[channel], notes: [] }
           mine.set(channel, part)
           parts.push(part)
         }
@@ -152,6 +229,14 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
     file.at = end
   }
   if (!parts.length) throw Error('The MIDI file has no notes')
+  for (const part of parts) {
+    // Drums, shared channels and patches without samples cannot take a per-note curve.
+    if (part.channel === 9 || !soundFor(part).sample || parts.some((p) => p !== part && p.channel === part.channel)) continue
+    readBends(part.notes, pitch[part.channel]!)
+  }
+  // Keep the established grid for ordinary songs. Bent performances use
+  // the tracker's fine grid unless the caller has chosen a resolution.
+  const stepsPerBeat = options.stepsPerBeat ?? (parts.some((p) => p.notes.some((n) => n.bends)) ? 96 : 24)
   const toStep = (tick: number) => Math.round((tick / division) * stepsPerBeat)
 
   // Meter changes only count on a bar line, so walk the bars.
@@ -193,7 +278,13 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
   const patterns: Record<string, { steps: number; notes: ReturnType<typeof packNote>[] }> = {}
   const add = (label: string, sound: Pick<SongChannel, 'sample' | 'patch'>, notes: MidiNote[], channel: number) => {
     const placed = notes
-      .map((n) => ({ step: toStep(n.tick), length: Math.max(1, toStep(n.end) - toStep(n.tick)), midi: n.midi, velocity: n.velocity }))
+      .map((n) => {
+        const step = toStep(n.tick)
+        const length = Math.max(1, toStep(n.end) - step)
+        // Fractional offsets keep fast bends distinct even on a coarse attack grid.
+        const pitchCurve = n.bends?.map(([fraction, cents]) => [fraction * length, cents] as const)
+        return { step, length, midi: n.midi, velocity: n.velocity, fx: pitchCurve ? { pitchCurve } : undefined }
+      })
       .filter((n) => n.step < barLines.at(-1)!)
       .sort((a, b) => a.step - b.step || b.midi - a.midi)
     // Cut a pattern every four bars, or at the next line that no note sounds across.
@@ -208,7 +299,7 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
       const id = inside.length ? `${slug(label)}-${refs.length + 1}` : `rest-${steps}`
       patterns[id] ??= {
         steps,
-        notes: inside.map((n) => packNote(n.step - from, midiName(n.midi), Math.min(n.length, line - n.step), round(n.velocity, 2))),
+        notes: inside.map((n) => packNote(n.step - from, midiName(n.midi), Math.min(n.length, line - n.step), round(n.velocity, 2), n.fx)),
       }
       refs.push(id)
       from = line
