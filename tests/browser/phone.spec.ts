@@ -33,3 +33,41 @@ test('stacks the drum pads, their settings and the step grid on a phone', async 
   expect(last.y + last.height).toBeLessThanOrEqual(pads.y + pads.height)
   expect(pads.y + pads.height).toBeLessThanOrEqual(grid.y)
 })
+
+test('a short first piano tap sounds even when the limiter finishes loading after release', async ({ studio: page }) => {
+  const audio = await page.evaluateHandle(() => {
+    // Keep the startup worklet in flight through the entire touch gesture.
+    const ready = Promise.withResolvers<void>()
+    const add = AudioWorklet.prototype.addModule
+    AudioWorklet.prototype.addModule = async function (...args) {
+      await ready.promise
+      return add.apply(this, args)
+    }
+    let tap: AnalyserNode | undefined
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+      apply(connect, node, args) {
+        const result = Reflect.apply(connect, node, args)
+        if (args[0] instanceof AudioDestinationNode) {
+          tap = node.context.createAnalyser()
+          Reflect.apply(connect, node, [tap])
+        }
+        return result
+      },
+    })
+    return {
+      finish: ready.resolve,
+      audible: () => {
+        if (!tap) return false
+        const data = new Float32Array(tap.fftSize)
+        tap.getFloatTimeDomainData(data)
+        return data.some((x) => Math.abs(x) > 0.0001)
+      },
+    }
+  })
+  await page.getByRole('combobox', { name: 'Workspace' }).tap()
+  await page.getByRole('option', { name: 'Record' }).tap()
+  await page.getByRole('tab', { name: 'Keyboard' }).tap()
+  await page.getByRole('img', { name: /^Keyboard from/ }).tap()
+  await audio.evaluate((a) => a.finish())
+  await expect.poll(() => audio.evaluate((a) => a.audible()), { intervals: [25, 50] }).toBe(true)
+})

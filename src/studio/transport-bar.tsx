@@ -126,8 +126,9 @@ export function TransportBar() {
   const sounding = useTransport((s) => s.playing || s.file !== null)
   const busy = !playing && loading !== null
   useEffect(() => {
-    const show = () =>
-      engine.context && document.hidden === false && engine.context.state === 'suspended' && useTransport.getState().playing && void engine.context.resume()
+    const show = () => {
+      if (!document.hidden) void engine.foreground()
+    }
     document.addEventListener('visibilitychange', show)
     return () => document.removeEventListener('visibilitychange', show)
   }, [])

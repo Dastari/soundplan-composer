@@ -114,9 +114,9 @@ export async function saveCopy() {
 // ---- Importing -----------------------------------------------------------------------------------
 
 export async function importAudio(file: File | Blob, name = (file as File).name): Promise<Asset> {
-  await engine.start()
+  const context = await engine.prepare()
   const bytes = await file.arrayBuffer()
-  const buffer = await engine.context!.decodeAudioData(bytes.slice(0))
+  const buffer = await context.decodeAudioData(bytes.slice(0))
   const extension = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? 'wav'
   const asset: Asset = {
     // The id keeps two files with one name apart, and stays readable in an exported score.
