@@ -2,7 +2,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { SampleBank } from 'soundplan'
 import type { InstrumentMap, SongSource } from 'soundplan'
-import { bankFiles, bankInstruments, site, urlOf } from './files'
+import { assetOf, bankFiles, bankInstruments, site, urlOf } from './files'
 import { compile, looksOf, plainSong, slug, withLooks, type Doc, type Look } from './song'
 
 /** The instruments a score plays, with the ones their aliases and releases lead to. */
@@ -26,6 +26,15 @@ export function usedSamples(doc: Doc): Set<string> {
   const { song, error } = compile(doc.song, doc.conditions)
   if (!song) throw Error(error)
   return new SampleBank({ ...bankInstruments, ...doc.instruments }).files(song)
+}
+/** The editor keeps every custom zone, even those no current note selects.
+ * Only bring along available imports belonging to those instruments. Old
+ * playback bundles can refer to takes they never supplied. */
+export function projectTakes(doc: Doc): Set<string> {
+  const files = new Set<string>()
+  for (const instrument of Object.values(doc.instruments))
+    for (const zone of instrument.zones ?? []) if (assetOf(zone.file)) files.add(zone.file)
+  return files
 }
 const usedPhrases = (song: SongSource) =>
   new Set([
@@ -74,6 +83,8 @@ async function ledgerFor(files: ReadonlySet<string>) {
 
 export interface BundleOptions {
   samples: boolean
+  /** With samples, include imported instrument takes for later edits. Defaults to true. */
+  includeUnusedTakes?: boolean
   recordings: boolean
   /** One download with an index, for packedSamples(). */
   packed: boolean
@@ -82,6 +93,7 @@ export interface BundleOptions {
 export async function writeBundle(doc: Doc, options: BundleOptions): Promise<Blob> {
   const name = slug(doc.song.name || doc.title)
   const samples = options.samples ? usedSamples(doc) : new Set<string>()
+  if (options.samples && options.includeUnusedTakes !== false) for (const file of projectTakes(doc)) samples.add(file)
   const phrases = options.recordings ? usedPhrases(doc.song) : new Set<string>()
   const data = await readAll(new Set([...samples, ...phrases]), options.progress)
   const text = (value: unknown, space?: number) => strToU8(JSON.stringify(value, null, space) + '\n')

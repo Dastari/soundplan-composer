@@ -6,10 +6,9 @@ import { Segmented } from 'glass-ux/segmented'
 import { toast } from 'glass-ux/toast'
 import { useEffect, useRef, useState } from 'react'
 import { BITRATES, FORMATS, type Bitrate, type Format } from '~/audio/encode'
-import { writeBundle, type BundleOptions } from '~/model/bundle'
+import { projectTakes, writeBundle, type BundleOptions } from '~/model/bundle'
 import { writeMidi } from '~/model/midi'
 import { save } from '~/model/files'
-import { kitOf } from '~/model/kit'
 import { clockLabel, compile, slug } from '~/model/song'
 import { IconDownload } from '~/studio/icons'
 import { rangeOf, runExport, type ExportResult, type ExportSettings } from '~/studio/export'
@@ -37,7 +36,7 @@ export function ExportDialog() {
     ...{ format: 'pcm24', bitrate: 256, source, range: 'song', passes: 1, tail: 4, seamless: false, intensity: null, loudness: null, muted: false },
     ...remembered(),
   }))
-  const [bundle, setBundle] = useState<Omit<BundleOptions, 'progress'>>({ samples: true, recordings: true, packed: false })
+  const [bundle, setBundle] = useState<Omit<BundleOptions, 'progress'>>({ samples: true, includeUnusedTakes: true, recordings: true, packed: false })
   const [job, setJob] = useState<{ fraction: number | null; label: string } | null>(null)
   const [result, setResult] = useState<(ExportResult & { url: string }) | null>(null)
   const abort = useRef<AbortController>(undefined)
@@ -69,7 +68,7 @@ export function ExportDialog() {
         save(made.name, made.blob)
       } else {
         const name = slug(studio().doc.title)
-        if (kind === 'midi') save(`${name}.mid`, new Blob([writeMidi(song, doc.conditions, (c) => !!kitOf(doc, c.sample))], { type: 'audio/midi' }))
+        if (kind === 'midi') save(`${name}.mid`, new Blob([writeMidi(doc)], { type: 'audio/midi' }))
         else if (kind === 'score') save(`${name}.song.json`, new Blob([JSON.stringify(song, null, 1) + '\n'], { type: 'application/json' }))
         else save(`${name}.zip`, await writeBundle(doc, { ...bundle, progress: (done, total) => setJob({ fraction: done / total, label: 'Collecting audio' }) }))
         toast.success(`${doc.title} exported.`)
@@ -167,6 +166,13 @@ export function ExportDialog() {
           {kind === 'project' && (
             <>
               <PropSwitch label="Samples in use" checked={bundle.samples} onChange={(samples) => setBundle((b) => ({ ...b, samples }))} />
+              {bundle.samples && projectTakes(doc).size > 0 && (
+                <PropSwitch
+                  label="Include unused custom takes"
+                  checked={bundle.includeUnusedTakes !== false}
+                  onChange={(includeUnusedTakes) => setBundle((b) => ({ ...b, includeUnusedTakes }))}
+                />
+              )}
               <PropSwitch label="Recordings" checked={bundle.recordings} onChange={(recordings) => setBundle((b) => ({ ...b, recordings }))} />
               <PropSwitch label="Pack samples in one file" checked={bundle.packed} onChange={(packed) => setBundle((b) => ({ ...b, packed }))} />
             </>
@@ -202,7 +208,7 @@ export function ExportDialog() {
               {audio
                 ? `${clockLabel((range.to - range.from) * (settings.seamless ? 1 : settings.passes) + (settings.seamless ? 0 : settings.tail))} of 48 kHz stereo`
                 : kind === 'project'
-                  ? 'Score, instruments, audio in use and its licences, ready for soundplan'
+                  ? 'Score, instruments, selected audio and its licences, ready for soundplan'
                   : kind === 'midi'
                     ? 'Notes, tempo and metre'
                     : 'The soundplan score on its own'}

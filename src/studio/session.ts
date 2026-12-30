@@ -3,7 +3,7 @@ import { toast } from 'glass-ux/toast'
 import type { InstrumentMap, SongSource } from 'soundplan'
 import { create } from 'zustand'
 import {
-  addAsset, assetOf, bankFiles, decodePeaks, encodePeaks, filesOf, forgetAsset, loadBank, loadDemos, measurePeaks, newId, peaksOf, setPeaks, site,
+  addAsset, assetOf, bankFiles, decodePeaks, encodePeaks, filesOf, forgetAsset, loadBank, loadDemos, measurePeaks, restoreKitFiles, newId, peaksOf, setPeaks, site,
   type Asset, type DemoInfo,
 } from '~/model/files'
 import { blankSong, slug, type Doc } from '~/model/song'
@@ -57,6 +57,7 @@ export async function openProject(id: string) {
   const record = await readProject(id)
   if (!record) return false
   for (const [file, text] of Object.entries(record.peaks)) if (!peaksOf(file)) setPeaks(file, decodePeaks(text))
+  restoreKitFiles(record.doc.instruments)
   openDoc(record.doc, { id: record.id, created: record.created, origin: record.origin, source: record.source, saved: true })
   remember(id)
   return true

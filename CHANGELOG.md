@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Updated the engine to Soundplan 0.20.0.
+- **Channel → Add guitar, bass or kick** writes a stroke or a note at the cursor. Set the tuning, frets, pick direction, rake and palm mute. Choose a direct guitar or an editable amp and cabinet. The studio makes one dry sample per pitch and keeps the notes in the tracker.
+- Hold a lead into a harmonic, adjust the fret rattle, play a picked bass or tune a kick drum. New channels include a guitar, bass or percussion staff.
+- **File → Re-amp with NAM** processes a local WAV or MP3 through a compatible .nam model. Preview the result and download a 24-bit WAV or 256 kbit/s MP3. Each side of a stereo recording gets its own amp. The project stays unchanged.
+- All 145 stock drum takes now start without the old MP3 padding. Older projects missing the previous files use the matching take. Projects with their own audio keep it.
+- MIDI import and export carry pitch bends and their range on isolated notes. Shared channels, overlapping notes and drums are protected. Export also writes instrument programs, channel names and initial pan.
+- The score and guitar tab keep fast repeated attacks. MusicXML carries precise tempo changes, matches ties across bar lines and identifies individual kit pads.
+- Project bundles include available unused takes of custom instruments by default. Turn off **Include unused custom takes** for a smaller playback bundle.
+
 ## 0.2.0
 
 - A hardware look, which is now the default: brushed metal, knobs, fader caps, lit keys, LED meters and seven-segment displays. It covers every panel and dialog, in black and in silver. The flat look is still there under **View**.

@@ -7,9 +7,11 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { gaplessRange } from 'soundplan'
+import oldNames from './kit-0.2.json' with { type: 'json' }
 
 const COMMIT = 'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e' // The one the core bank was cut from.
 const REPO = 'sgossner/VCSL'
@@ -140,7 +142,28 @@ async function cut(data, { level, most }) {
   const wanted = 10 ** ((level - HEADROOM - (await loudness(out))) / 20)
   const gain = Math.min(wanted, 10 ** (-1 / 20) / peak)
   for (let i = 0; i < out.length; i++) out[i] *= gain
-  return { pcm: out, held: 20 * Math.log10(wanted / gain) }
+  // At 44.1 kHz LAME fills a final partial frame to at least 47 samples
+  // (1152 minus 1105 priming samples). Count that silence in the take too.
+  const last = frames % 1152
+  const padded = last && last < 47 ? new Float32Array(out.length + (47 - last) * 2) : out
+  if (padded !== out) padded.set(out)
+  return { pcm: padded, held: 20 * Math.log10(wanted / gain) }
+}
+
+// LAME needs a seekable output so it can go back and write the Info header
+// with its exact delay and padding. MP3 on stdout leaves a late attack.
+async function encode(pcm) {
+  const folder = await mkdtemp(join(tmpdir(), 'composer-kit-'))
+  try {
+    const path = join(folder, 'take.mp3')
+    await ffmpeg(['-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', 'pipe:0', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '160k', path], Buffer.from(pcm.buffer))
+    const data = await readFile(path)
+    const range = gaplessRange(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
+    if (range?.rate !== RATE || range.frames !== pcm.length / 2) throw Error('Drum MP3 lost its gapless timing')
+    return data
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 }
 
 export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMIT.slice(0, 8))) {
@@ -148,7 +171,6 @@ export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMI
   const read = async (name) => JSON.parse(await readFile(join(bankDir, name), 'utf8'))
   const instruments = await read('instruments.json')
   const ledger = (await read('ledger.json')).filter((x) => x.collection !== 'kit')
-  for (const file of await readdir(bankDir)) if (file.startsWith('kit-')) await rm(join(bankDir, file))
   const layers = {}
   const jobs = Object.entries(RECORDINGS).flatMap(([name, spec]) => {
     layers[name] = []
@@ -162,14 +184,15 @@ export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMI
         const data = await source(job.path, cache)
         const made = await cut(data, job.spec)
         if (made.held > 0.1) console.log(`  ${job.name} ${job.min} held ${made.held.toFixed(1)} dB under its level by its peak`, ++held)
-        const mp3 = await ffmpeg(['-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', 'pipe:0', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '160k', '-f', 'mp3', '-'], Buffer.from(made.pcm.buffer))
+        const mp3 = await encode(made.pcm)
         const file = `kit-${job.name}-${Math.round(job.min * 100)}-${sha(mp3).slice(0, 6)}.mp3`
         await writeFile(join(bankDir, file), mp3)
         layers[job.name].push({ file, min: job.min, take: job.take })
         ledger.push({
           ...{ collection: 'kit', file, author: 'Versilian Studios, VCSL', licence: 'CC0-1.0', licenceUrl: `https://github.com/${REPO}/blob/${COMMIT}/LICENSE` },
           source: `https://raw.githubusercontent.com/${REPO}/${COMMIT}/${job.path.split('/').map(encodeURIComponent).join('/')}`,
-          changes: '24 Hz high-pass, trim, level, edge fades, LAME MP3',
+          changes: '24 Hz high-pass, trim, level, edge fades, gapless LAME MP3',
+          previousFile: oldNames[sha(data)],
           ...{ rate: RATE, channels: 2, bytes: mp3.length, sha256: sha(mp3), sourceSha256: sha(data), seconds: Math.round((made.pcm.length / 2 / RATE) * 1000) / 1000 },
         })
       }
@@ -190,6 +213,8 @@ export async function addDrumKit(bankDir, cache = join(tmpdir(), 'vcsl-' + COMMI
   }
   await writeFile(join(bankDir, 'instruments.json'), JSON.stringify(instruments))
   await writeFile(join(bankDir, 'ledger.json'), JSON.stringify(ledger, null, 1) + '\n')
+  const current = new Set(ledger.map((row) => row.file))
+  for (const file of await readdir(bankDir)) if (file.startsWith('kit-') && !current.has(file)) await rm(join(bankDir, file))
   console.log('drum kit', NOTES.length, 'notes', jobs.length, 'files')
 }
 

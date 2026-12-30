@@ -11,6 +11,8 @@ import { CodeDialog } from './code'
 import { EncounterDialog } from './encounter'
 import { ExportDialog } from './export'
 import { HistoryDialog } from './history'
+import { MetalDialog } from './metal'
+import { NamDialog } from './nam'
 import { SongDialog } from './song'
 
 function LookSetting() {
@@ -26,6 +28,8 @@ export function DialogHost() {
     <>
       <Dialog.Root open={dialog !== null && dialog !== 'shortcuts'} onOpenChange={(open) => !open && close()}>
         {dialog === 'export' && <ExportDialog />}
+        {dialog === 'metal' && <MetalDialog />}
+        {dialog === 'nam' && <NamDialog />}
         {dialog === 'song' && <SongDialog />}
         {dialog === 'encounter' && <EncounterDialog onClose={close} />}
         {dialog === 'code' && <CodeDialog />}

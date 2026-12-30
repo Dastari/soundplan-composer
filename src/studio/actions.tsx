@@ -63,6 +63,7 @@ const list: Action[] = [
   { id: 'file.import', label: 'Import…', group: 'File', icon: <IconUpload />, keys: 'mod+o', run: async () => importFiles(await pickFiles(IMPORT_TYPES)) },
   { id: 'file.copy', label: 'Save a copy', group: 'File', icon: <IconCopy />, run: saveCopy },
   { id: 'file.export', label: 'Export…', group: 'File', icon: <IconDownload />, keys: 'mod+shift+e', run: () => showDialog('export') },
+  { id: 'file.nam', label: 'Re-amp with NAM…', group: 'File', run: () => showDialog('nam') },
   { id: 'file.code', label: 'Use in a game…', group: 'File', run: () => showDialog('code') },
   { id: 'file.song', label: 'Song settings…', group: 'File', icon: <IconMusic />, keys: 'mod+i', run: () => showDialog('song') },
   { id: 'file.print', label: 'Print sheet music…', group: 'File', icon: <IconPrinter />, run: printScore },
@@ -97,6 +98,7 @@ const list: Action[] = [
 
   { id: 'channel.add', label: 'Add a sampled channel', group: 'Channel', run: () => c.addChannel({ sample: 'grand' }) },
   { id: 'channel.drums', label: 'Add a drum kit', group: 'Channel', run: () => (c.addChannel({ sample: DRUM_KIT }), showPanel('drums')) },
+  { id: 'channel.metal', label: 'Add guitar, bass or kick…', group: 'Channel', run: () => showDialog('metal') },
   { id: 'channel.synth', label: 'Add a synth channel', group: 'Channel', run: () => c.addChannel({ patch: 'subtractive' }) },
   { id: 'channel.duplicate', label: 'Duplicate channel', group: 'Channel', run: () => c.duplicateChannel() },
   { id: 'channel.up', label: 'Move channel up', group: 'Channel', keys: 'alt+shift+up', run: () => c.moveChannel(studio().channel, studio().channel - 1) },

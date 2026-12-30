@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { produce } from 'immer'
-import { compileSong, type SongSource } from 'soundplan'
+import { compileSong, gaplessRange, type SongSource, type Zone } from 'soundplan'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { readBundle, writeBundle } from '../src/model/bundle'
 import { BANKS, clearRow, DRUM_KIT, eraseSpan, growTo, kitOf, ownKit, padZones, putHit, settleNote, writePlayed, zonesFor, type Played, type Span } from '../src/model/kit'
-import { loadBank } from '../src/model/files'
+import { addAsset, bankInstruments, forgetAsset, loadBank, restoreKitFiles, secondsOf } from '../src/model/files'
 import { readMidi, writeMidi } from '../src/model/midi'
 import { blankSong, placedNotes, type Doc, type SongDraft } from '../src/model/song'
 
@@ -76,6 +77,38 @@ describe('drums', () => {
       clearRow(d as SongDraft, 0, 42, 0, 48)
     })
     expect(heard(song).map(([step, midi]) => [step, midi])).toEqual([[0, 36], [12, 36], [24, 36], [48, 36], [48, 42]])
+  })
+  it('keeps the source length and priming metadata on every drum take', () => {
+    const zones = bankInstruments[DRUM_KIT]!.zones!
+    expect(new Set(zones.map((zone) => zone.root)).size).toBe(41)
+    const files = new Set(zones.map((zone) => zone.file))
+    expect(files.size).toBe(145)
+    for (const file of files) {
+      const data = readFileSync('public/bank/' + file)
+      const hash = createHash('sha256').update(data).digest('hex')
+      expect(file).toContain(hash.slice(0, 6))
+      const range = gaplessRange(new Uint8Array(data).buffer)
+      expect(range, file).not.toBeNull()
+      expect(range!.frames / range!.rate, file).toBeCloseTo(secondsOf(file)!, 3)
+    }
+  })
+  it('restores copied kit pads by take, leaving carried audio and other kits alone', () => {
+    const file = 'kit-snare-86-af4b83.mp3'
+    const pad = { file, root: 41, min: 0.86, offset: 0.023 }
+    const zones: Zone[] = [{ ...pad }, { ...pad, offset: 0.1 }, { ...pad, file: 'mine.mp3' }]
+    const map = { custom: { attack: 0, release: 1, zones } }
+    addAsset({ file, name: file, blob: new Blob(), seconds: 1, peaks: new Uint8Array(), added: 1 })
+    try {
+      restoreKitFiles(map)
+      expect(zones[0]).toEqual(pad)
+    } finally {
+      forgetAsset(file)
+    }
+    restoreKitFiles(map)
+    const last = padZones({}, DRUM_KIT, 38).at(-1)!
+    expect(zones[0]).toEqual({ ...pad, file: last.file, offset: 0 })
+    expect(zones[1]!.offset).toBeCloseTo(0.1 - 1105 / 44100)
+    expect(zones[2]).toEqual({ ...pad, file: 'mine.mp3' })
   })
   it('names the bundled kit, and has a sound on every pad', () => {
     const names = kitOf(doc(kitSong()), DRUM_KIT)!

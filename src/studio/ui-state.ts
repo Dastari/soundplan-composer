@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { useScore } from './score'
 import { WORKSPACES, type PanelId } from './workspaces'
 
-export type DialogName = 'export' | 'song' | 'appearance' | 'shortcuts' | 'encounter' | 'code' | 'history' | 'about'
+export type DialogName = 'metal' | 'nam' | 'export' | 'song' | 'appearance' | 'shortcuts' | 'encounter' | 'code' | 'history' | 'about'
 interface UiState {
   layout: PaneLayoutState
   dialog: DialogName | null

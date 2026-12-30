@@ -34,6 +34,9 @@ export const bankFiles = new Set<string>()
 const assets = new Map<string, Asset & { url: string }>()
 const peaks = new Map<string, Peaks>()
 const lengths = new Map<string, number>()
+// A saved copy of the kit may name the padded MP3s that shipped through 0.2.0.
+// Identify the exact old take using the source recording in the bank ledger.
+const replacements = new Map<string, string>()
 
 async function json<T>(path: string): Promise<T> {
   const response = await fetch(path)
@@ -49,14 +52,29 @@ export const loadBank = () =>
   (bank ??= (async () => {
     const [instruments, ledger] = await Promise.all([
       json<InstrumentMap>(site('bank/instruments.json')),
-      json<{ file: string; seconds: number }[]>(site('bank/ledger.json')),
+      json<{ file: string; seconds: number; previousFile?: string }[]>(site('bank/ledger.json')),
     ])
     bankInstruments = instruments
-    for (const { file, seconds } of ledger) {
+    for (const { file, seconds, previousFile } of ledger) {
+      if (previousFile) replacements.set(previousFile, file)
       bankFiles.add(file)
       lengths.set(file, seconds)
     }
   })())
+
+/** Resolve missing bundled hits only. Projects that carry their own audio
+ * keep both those bytes and any deliberate offsets, including Finale. */
+export function restoreKitFiles(instruments: InstrumentMap) {
+  for (const instrument of Object.values(instruments)) {
+    for (const zone of instrument.zones ?? []) {
+      const file = replacements.get(zone.file)
+      if (!file || assets.has(zone.file)) continue
+      zone.file = file
+      // Preserve the same entry point if the author trimmed the old priming frames.
+      if (zone.offset) zone.offset = Math.max(0, zone.offset - 1105 / 44100)
+    }
+  }
+}
 
 export const loadDemos = () => json<DemoInfo[]>(site('demos/index.json'))
 

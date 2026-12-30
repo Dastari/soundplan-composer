@@ -12,6 +12,8 @@ export type StaffKind = 'treble' | 'bass' | 'alto' | 'tenor' | 'grand' | 'guitar
 export type TabMode = 'off' | 'with' | 'only'
 /** How one channel is written. What is left out is chosen from its sound and range. */
 export interface StaffChoice {
+  /** Optional zero-based General MIDI program for this melodic part. */
+  midiProgram?: number
   staff?: StaffKind
   tab?: TabMode
   tuning?: string
@@ -26,6 +28,8 @@ export interface Metre {
 export interface Head {
   /** The note this head shows a part of. */
   key: string
+  /** Original attack step, before the notation grid can group nearby strokes. */
+  start: number
   midi: number
   letter: string
   alter: number
@@ -38,6 +42,8 @@ export interface Head {
   velocity: number
   fx: RowEffects | undefined
   fret: Fret | undefined
+  /** General MIDI key, including for a single drum triggered at another pitch. */
+  pad?: number
   /** Notehead of a drum. */
   shape?: 'x' | 'circle' | 'diamond' | 'triangle' | undefined
 }
@@ -352,6 +358,8 @@ interface Sound {
   from: number
   to: number
   head: Omit<Head, 'sign' | 'from' | 'to'>
+  /** Last written head if this sound reached a bar line and could continue. */
+  carry?: { at: number; staff: number; head: Head }
   feet: boolean
   grace: boolean
 }
@@ -400,7 +408,7 @@ function split(sounds: readonly Sound[], from: number, to: number): [Sound[], So
 }
 
 /** One voice of one bar, with rests between its notes. */
-function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, segments: readonly Segment[], metre: Metre): VoiceBar {
+function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, segments: readonly Segment[], metre: Metre, staff: number): VoiceBar {
   const total = barTicks(metre)
   if (!groups.length) return { events: [{ at: 0, ticks: total, value: 'w', dots: 0, heads: [], grace: [], whole: true }], tuplets: [] }
   // Notes and the gaps between them, in ticks from the start of the bar.
@@ -438,11 +446,14 @@ function voiceBar(groups: readonly Group[], bar: { from: number; to: number }, s
       const last = i === pieces.length - 1
       events.push({
         ...{ ...value, grace: [], ...(tuplet === undefined ? {} : { tuplet }) },
-        heads: (span.group?.sounds ?? []).map((s) => ({
-          ...{ ...s.head, sign: null },
-          from: i > 0 || s.from < bar.from,
-          to: !last || (s.to > bar.to + 0.5 && span.end === total),
-        })),
+        heads: (span.group?.sounds ?? []).map((s) => {
+          // A new attack can cut short a held note in either bar. Join the
+          // heads only once the continuation actually has room in a voice.
+          const head = { ...s.head, sign: null, from: i > 0 || s.from < bar.from, to: !last }
+          if (i === 0 && s.carry) s.carry.head.to = true
+          if (last && s.to > bar.to + 0.5 && span.end === total) s.carry = { at: bar.to, staff, head }
+          return head
+        }),
       })
     })
   }
@@ -514,13 +525,13 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
   const tab = kind === 'drums' ? 'off' : (choice.tab ?? (choice.staff && choice.staff !== natural.staff ? (kind === 'guitar' || kind === 'bassGuitar' ? 'with' : 'off') : natural.tab))
   const tuningName = choice.tuning ?? (kind === natural.staff ? natural.tuning : kind === 'bassGuitar' ? 'bass4' : 'standard')
   const capo = choice.capo ?? 0
-  const key = JSON.stringify([signature, finest, kind, tab, tuningName, capo, bars.map((b) => [b.start, b.metre.beats, b.metre.unit]), song.stepsPerBeat, sample])
+  const single = kitOf(doc, sample) ? undefined : singleDrum(sample)
+  const key = JSON.stringify([signature, finest, single, kind, tab, tuningName, capo, bars.map((b) => [b.start, b.metre.beats, b.metre.unit]), song.stepsPerBeat, sample])
   const known = notes.length ? partCache.get(notes)?.get(key) : undefined
   if (known) return known
   const staves = CLEFS[kind]
   const tuning = tab === 'off' ? undefined : tuningOf(tuningName)
   const frets = tuning ? fingering(notes, tuning, capo, song.stepsPerBeat) : undefined
-  const single = kitOf(doc, sample) ? undefined : singleDrum(sample)
 
   // Steps to ticks, bar by bar, so a change of metre keeps the count.
   const starts: number[] = []
@@ -549,6 +560,34 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
   const played = isPlayed(attacks.flat())
   const shortest = finest ?? (played ? 16 : undefined)
   const segments = bars.map((bar, i) => segmentsOf(bar.metre, attacks[i]!, shortest))
+  // The simplest grid can land two strokes of one pitch on the same tick,
+  // including on opposite sides of a bar line. Refine only those beats in
+  // automatic mode. Leave a deliberately chosen shortest value in force.
+  if (!finest) {
+    for (;;) {
+      const previous = new Map<number, { from: number; tick: number; segment: Segment }>()
+      const crowded = new Set<Segment>()
+      for (const { note, bar, from } of raw) {
+        if (note.fx?.grace) continue
+        const at = from - starts[bar]!
+        const tick = Math.min(ends - 3, starts[bar]! + snap(segments[bar]!, at))
+        const segment = segmentAt(segments[bar]!, at)
+        const before = previous.get(note.midi)
+        if (before && before.tick === tick && before.from !== from) {
+          crowded.add(before.segment)
+          crowded.add(segment)
+        }
+        previous.set(note.midi, { from, tick, segment })
+      }
+      let changed = false
+      for (const segment of crowded) {
+        if (segment.grid < 6) continue
+        segment.grid = segment.grid === 72 ? 24 : segment.grid / 2
+        changed = true
+      }
+      if (!changed) break
+    }
+  }
   const snapTo = (tick: number) => {
     let bar = starts.findLastIndex((s) => s <= tick + 1e-6)
     if (bar < 0) bar = 0
@@ -572,7 +611,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
     const name = drum ? { letter: drum.letter, octave: drum.octave, alter: 0 } : spell(note.midi, signatureAt(signature, bar))
     sounds.push({
       ...{ from, to, feet: !!drum?.feet, grace: !!note.fx?.grace },
-      head: { key: note.key, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum?.shape ? { shape: drum.shape } : {}) },
+      head: { key: note.key, start: note.start, midi: note.midi, ...name, velocity: note.velocity, fx: note.fx, fret, ...(drum ? { pad: single ?? note.midi } : {}), ...(drum?.shape ? { shape: drum.shape } : {}) },
     })
   }
 
@@ -588,10 +627,10 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
 
   const written = bars.map((bar, b): StaveBar[] => {
     const span = { from: starts[b]!, to: starts[b]! + barTicks(bar.metre) }
-    const inBar = sounds.filter((s) => s.from < span.to && (s.to > span.from || s.from >= span.from))
+    const inBar = sounds.filter((s) => s.from < span.to && (s.from >= span.from || s.carry?.at === span.from))
     const divide = staves.length > 1 ? handSplit(inBar.map((s) => s.head.midi)) : 0
     return staves.map((stave, index) => {
-      const mine = staves.length > 1 ? inBar.filter((s) => (index === 0 ? s.head.midi >= divide : s.head.midi < divide)) : inBar
+      const mine = staves.length > 1 ? inBar.filter((s) => (s.carry?.staff ?? (s.head.midi >= divide ? 0 : 1)) === index) : inBar
       const main = mine.filter((s) => !s.grace)
       let voices: Sound[][]
       if (kind === 'drums') {
@@ -612,7 +651,7 @@ export function partScore(doc: Pick<Doc, 'song' | 'instruments' | 'kits'>, chann
         voices = split(main, span.from, span.to)
         if (!voices[1]!.length) voices = [voices[0]!]
       }
-      const result = voices.map((voice) => voiceBar(groupsOf(voice), span, segments[b]!, bar.metre))
+      const result = voices.map((voice) => voiceBar(groupsOf(voice), span, segments[b]!, bar.metre, index))
       for (const s of mine) {
         if (!s.grace || s.from < span.from) continue
         const target = result[0]!.events.find((e) => e.heads.length && span.from + e.at >= s.from - 0.5) ?? result[0]!.events.findLast((e) => e.heads.length)
