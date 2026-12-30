@@ -1,5 +1,5 @@
 // Standard MIDI files, in and out.
-import type { SongChannel, SongSource } from 'soundplan'
+import type { CompiledNote, SongChannel, SongSource } from 'soundplan'
 import { DRUM_KIT } from './kit'
 import { signatureOf } from './notation'
 import { clamp, compile, keyIn, midiName, packNote, round, slug, timingOf } from './song'
@@ -233,13 +233,69 @@ export function readMidi(bytes: ArrayBuffer, name: string, options: MidiOptions 
   }
 }
 
+type Event = { tick: number; order: number; data: number[] }
+type Gate = { note: CompiledNote; start: number; end: number }
+
+/** Pitch wheels are channel-wide. Only a note alone for its entire gate can use one. */
+function pitchBends(events: Event[], gates: Gate[], out: number, tickAt: (seconds: number) => number) {
+  let busyUntil = 0
+  const solos = gates.flatMap((gate, i) => {
+    const { note, start, end } = gate
+    const alone = start >= busyUntil && end <= (gates[i + 1]?.start ?? Infinity)
+    busyUntil = Math.max(busyUntil, end)
+    const pitch = note.curves?.pitch
+    return alone && pitch ? [{ ...gate, pitch }] : []
+  })
+  if (!solos.some(({ pitch }) => pitch.some(([, cents]) => cents !== 0))) return
+
+  // RPN 0,0 sets pitch bend sensitivity. Select one range for this track
+  // and deselect the parameter so later data entry cannot change it.
+  let range = 2
+  for (const { pitch } of solos) for (const [, cents] of pitch)
+    range = Math.max(range, Math.ceil(Math.abs(cents) / 100))
+  for (const [cc, value] of [[101, 0], [100, 0], [6, range], [38, 0], [101, 127], [100, 127]] as const)
+    events.push({ tick: 0, order: 0, data: [0xb0 | out, cc, value] })
+
+  // At a shared boundary send key up, then centre, then the new bend, then key down.
+  const wheel = (tick: number, cents: number, order: number) => {
+    const value = clamp(8192 + Math.round((8192 * cents) / (100 * range)), 0, 16383)
+    events.push({ tick, order, data: [0xe0 | out, value & 127, value >> 7] })
+  }
+  for (const { note, start, end, pitch } of solos) {
+    // Soundplan already resolves shapes, holds and tempo changes to ramps in seconds.
+    // A MIDI wheel holds each value, so sample the ramps and retain their endpoints.
+    const points = new Map<number, number>()
+    let from = 0
+    let before = 0
+    for (const [offset, cents] of pitch) {
+      const until = Math.min(offset, note.durationSeconds)
+      const after = offset > until ? before + ((cents - before) * (until - from)) / (offset - from) : cents
+      const toTick = Math.min(end - 1, tickAt(note.startSeconds + until))
+      const fromTick = tickAt(note.startSeconds + from)
+      // Aim for 4 ms or 4 cents per increment on a slide. Stop at the MIDI
+      // tick resolution and avoid sub-cent chatter on shallow bends.
+      const change = Math.abs(after - before)
+      const steps = Math.min(toTick - fromTick, Math.ceil(change), Math.ceil(Math.max((until - from) / 0.004, change / 4)))
+      for (let i = 1; i < steps; i++) {
+        const tick = tickAt(note.startSeconds + from + ((until - from) * i) / steps)
+        if (tick > fromTick && tick < toTick) points.set(tick, before + ((after - before) * i) / steps)
+      }
+      points.set(Math.max(start, toTick), after)
+      if (until >= note.durationSeconds) break
+      from = until
+      before = after
+    }
+    for (const [tick, cents] of points) wheel(tick, cents, 3)
+    wheel(end, 0, 2)
+  }
+}
+
 export function writeMidi(song: SongSource, conditions: readonly string[] = [], drums: (channel: SongChannel) => boolean = (c) => c.sample === DRUM_KIT): Uint8Array<ArrayBuffer> {
   const { song: compiled, error } = compile(song, conditions)
   if (!compiled) throw Error(error)
   const timing = timingOf(song)
   const DIVISION = 960
   const tick = (step: number) => Math.round((step / song.stepsPerBeat) * DIVISION)
-  type Event = { tick: number; order: number; data: number[] }
   const variable = (value: number) => {
     const out = [value & 0x7f]
     while ((value >>= 7)) out.unshift((value & 0x7f) | 0x80)
@@ -284,15 +340,24 @@ export function writeMidi(song: SongSource, conditions: readonly string[] = [], 
   }
   for (const section of song.sections ?? []) conductor.push({ tick: tick(timing.barSteps[section.entry] ?? 0), order: 1, data: text(6, section.name) })
   const tracks = [track(conductor)]
+  const tickAt = (seconds: number) => tick(compiled.stepAt(seconds))
+  const outputs = song.channels.map((channel, i) => drums(channel) ? 9 : i % 15 >= 9 ? (i % 15) + 1 : i % 15)
+  const parts: Gate[][] = song.channels.map(() => [])
+  for (const note of compiled.notes) {
+    const start = tickAt(note.startSeconds)
+    const end = Math.max(start + 1, tickAt(note.startSeconds + note.durationSeconds))
+    parts[note.channel]!.push({ note, start, end })
+  }
   song.channels.forEach((channel, i) => {
-    const out = drums(channel) ? 9 : i % 15 >= 9 ? (i % 15) + 1 : i % 15 // Channel 10 is for kits.
+    const out = outputs[i]!
     const events: Event[] = [{ tick: 0, order: 0, data: text(3, channel.sample ?? channel.patch) }]
-    for (const n of compiled.notes) {
-      if (n.channel !== i) continue
-      const start = tick(compiled.stepAt(n.startSeconds))
-      const end = Math.max(start + 1, tick(compiled.stepAt(n.startSeconds + n.durationSeconds)))
-      events.push({ tick: start, order: 2, data: [0x90 | out, n.midi, clamp(Math.round(n.velocity * 127), 1, 127)] })
-      events.push({ tick: end, order: 1, data: [0x80 | out, n.midi, 0] })
+    const gates = parts[i]!
+    // Never send a wheel to the GM kit or to tracks sharing a channel after wraparound.
+    if (out !== 9 && !outputs.some((other, j) => j !== i && other === out && parts[j]!.length))
+      pitchBends(events, gates, out, tickAt)
+    for (const { note, start, end } of gates) {
+      events.push({ tick: start, order: 4, data: [0x90 | out, note.midi, clamp(Math.round(note.velocity * 127), 1, 127)] })
+      events.push({ tick: end, order: 1, data: [0x80 | out, note.midi, 0] })
     }
     tracks.push(track(events))
   })
